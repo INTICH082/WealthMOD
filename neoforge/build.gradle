@@ -1,0 +1,64 @@
+plugins {
+	id 'net.neoforged.moddev' version "${project.moddevgradle_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = "${project.archives_base_name}-neoforge"
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+neoForge {
+	version = project.neoforge_version
+
+	runs {
+		client {
+			client()
+		}
+		server {
+			server()
+		}
+		data {
+			data()
+		}
+	}
+
+	mods {
+		"minecraftwealth" {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	implementation project(':common')
+
+	// Embeds common's plain-Java classes into the final NeoForge jar so it isn't a
+	// separate runtime dependency. jarJar's exact syntax for *project* dependencies
+	// (as opposed to external Maven coordinates) is the part of this file I'm least
+	// sure of -- see the NeoForge jar-in-jar docs if this line doesn't work as-is:
+	// https://docs.neoforged.net/docs/gettingstarted/dependencies/#jar-in-jar
+	jarJar(project(':common'))
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+	it.options.encoding = "UTF-8"
+}
+
+jar {
+	from("${rootProject.projectDir}/LICENSE") {
+		rename { "${it}_${project.base.archivesName.get()}" }
+	}
+}

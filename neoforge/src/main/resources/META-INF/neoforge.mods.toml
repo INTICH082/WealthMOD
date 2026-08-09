@@ -1,0 +1,25 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/INTICH082/minecraft-wealth/issues"
+
+[[mods]]
+modId = "minecraftwealth"
+version = "${file.jarVersion}"
+displayName = "Minecraft Wealth"
+description = '''Подсчитывает состояние игрока на основе стоимости игровых ресурсов: инвентарь, эндер-сундук, шалкеры, банковский баланс. Цены настраиваются через JSON без перекомпиляции.'''
+authors = "INTICH082"
+
+[[dependencies.minecraftwealth]]
+    modId = "neoforge"
+    type = "required"
+    versionRange = "[21.1,)"
+    ordering = "NONE"
+    side = "BOTH"
+
+[[dependencies.minecraftwealth]]
+    modId = "minecraft"
+    type = "required"
+    versionRange = "[1.21.1,1.22)"
+    ordering = "NONE"
+    side = "BOTH"

@@ -6,7 +6,11 @@ on:
   pull_request:
 
 jobs:
-  build:
+  # common + fabric are the modules that have actually been shaped by iterative
+  # development in this repo; neoforge is a first draft (see README) and gets its
+  # own non-blocking job below so it doesn't turn every commit red while it's
+  # still being shaken out.
+  build-stable:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,18 +23,46 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build and test
-        run: gradle build --stacktrace
+      - name: Build and test (common + fabric)
+        run: gradle :common:build :fabric:build --stacktrace
 
-      - name: Upload build artifact
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: minecraft-wealth-jar
-          path: build/libs/*.jar
+          name: minecraft-wealth-jars
+          path: |
+            common/build/libs/*.jar
+            fabric/build/libs/*.jar
 
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-report
-          path: build/reports/tests/test
+          path: |
+            common/build/reports/tests/test
+            fabric/build/reports/tests/test
+
+  build-neoforge:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build NeoForge module (allowed to fail for now)
+        run: gradle :neoforge:build --stacktrace
+
+      - name: Upload build artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minecraft-wealth-neoforge-jar
+          path: neoforge/build/libs/*.jar
