@@ -105,15 +105,22 @@ public final class WealthChartsScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        this.applyBlur(delta);
+        context.fillGradient(0, 0, width, height, 0xCC0B0F17, 0xE0080B12);
+    }
+
+    @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        context.fillGradient(0, 0, width, height, 0xDF0B0F17, 0xEE080B12);
+        super.render(context, mouseX, mouseY, delta);
 
         drawHeader(context);
         drawHistoryCard(context, margin, topRowY, fullW, topRowH);
         drawCompositionCard(context, margin, bottomRowY, leftW, bottomRowH);
-        drawTopItemsCard(context, rightX, bottomRowY, rightW, bottomRowH, mouseX, mouseY);
-
-        super.render(context, mouseX, mouseY, delta);
+        ItemStack hovered = drawTopItemsCard(context, rightX, bottomRowY, rightW, bottomRowH, mouseX, mouseY);
+        if (hovered != null) {
+            context.drawItemTooltip(textRenderer, hovered, mouseX, mouseY);
+        }
     }
 
     private void drawHeader(DrawContext context) {
@@ -175,14 +182,14 @@ public final class WealthChartsScreen extends Screen {
                 0, 0, compositionChart.width(), compositionChart.height(), compositionChart.width(), compositionChart.height());
     }
 
-    private void drawTopItemsCard(DrawContext context, int x, int y, int w, int h, int mouseX, int mouseY) {
+    private ItemStack drawTopItemsCard(DrawContext context, int x, int y, int w, int h, int mouseX, int mouseY) {
         drawCard(context, x, y, w, h, Text.translatable("text.minecraftwealth.chart.items"));
 
         List<ChartData.ItemEntry> items = data.topItems();
         if (items == null || items.isEmpty()) {
             context.drawCenteredTextWithShadow(textRenderer,
                     Text.translatable("text.minecraftwealth.chart.empty"), x + w / 2, y + h / 2 + 4, 0xFF64748B);
-            return;
+            return null;
         }
 
         double max = items.stream().mapToDouble(ChartData.ItemEntry::value).max().orElse(1.0D);
@@ -242,9 +249,7 @@ public final class WealthChartsScreen extends Screen {
             idx++;
         }
 
-        if (hoveredStack != null) {
-            context.drawItemTooltip(textRenderer, hoveredStack, mouseX, mouseY);
-        }
+        return hoveredStack;
     }
 
     private void drawCard(DrawContext context, int x, int y, int w, int h, Text title) {

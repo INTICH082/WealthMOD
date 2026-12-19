@@ -1,6 +1,9 @@
 package com.mcwealth.mod.api;
 
 import com.mcwealth.mod.MinecraftWealthModNeoForge;
+import com.mcwealth.mod.economy.ContainerScanner;
+import com.mcwealth.mod.economy.WealthCalculator;
+import com.mcwealth.mod.economy.WealthCategory;
 import com.mcwealth.mod.economy.WealthResult;
 import com.mcwealth.mod.storage.LeaderboardEntry;
 import net.minecraft.resources.ResourceLocation;
@@ -10,6 +13,7 @@ import net.minecraft.world.item.Item;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.ToDoubleFunction;
 
 public final class WealthAPI {
 
@@ -63,5 +67,20 @@ public final class WealthAPI {
 
     public static boolean transferBankBalance(UUID fromPlayer, UUID toPlayer, double amount) {
         return MinecraftWealthModNeoForge.getInstance().economy().transfer(fromPlayer, toPlayer, amount);
+    }
+
+    /**
+     * Registers a dynamic item price resolver (e.g. for enchanted gear, damaged tools, or custom mod components).
+     */
+    public static void registerItemValueResolver(ContainerScanner.ItemValueResolver resolver) {
+        ContainerScanner.registerValueResolver(resolver);
+    }
+
+    /**
+     * Registers an additional wealth source (e.g. Curios, backpacks, or an external economy bridge).
+     */
+    public static void registerExtraWealthSource(String id, WealthCategory category,
+                                                 ToDoubleFunction<ServerPlayer> evaluator) {
+        WealthCalculator.registerExtraSource(new WealthCalculator.ExtraWealthSource(id, category, evaluator));
     }
 }

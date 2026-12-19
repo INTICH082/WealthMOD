@@ -7,7 +7,20 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.ToDoubleFunction;
+
 public final class WealthCalculator {
+
+    /**
+     * Extension point for including custom modded storage or currencies (e.g. Curios/Trinkets, backpacks,
+     * external economy mods) in a player's net worth.
+     */
+    public record ExtraWealthSource(String id, WealthCategory category, ToDoubleFunction<ServerPlayerEntity> evaluator) {
+    }
+
+    private static final List<ExtraWealthSource> EXTRA_SOURCES = new CopyOnWriteArrayList<>();
 
     private final PriceRegistry prices;
     private final ContainerScanner containerScanner;
@@ -17,6 +30,10 @@ public final class WealthCalculator {
         this.prices = prices;
         this.economy = economy;
         this.containerScanner = new ContainerScanner(prices);
+    }
+
+    public static void registerExtraSource(ExtraWealthSource source) {
+        EXTRA_SOURCES.add(source);
     }
 
     public WealthResult calculate(ServerPlayerEntity player) {
@@ -44,6 +61,13 @@ public final class WealthCalculator {
         }
 
         builder.add(WealthCategory.BANK, economy.getBalance(player.getUuid()));
+
+        for (ExtraWealthSource source : EXTRA_SOURCES) {
+            double extra = source.evaluator().applyAsDouble(player);
+            if (Double.isFinite(extra) && extra > 0.0D) {
+                builder.add(source.category(), extra);
+            }
+        }
 
         return builder.build();
     }

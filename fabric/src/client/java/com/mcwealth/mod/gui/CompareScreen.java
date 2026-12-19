@@ -68,8 +68,14 @@ public final class CompareScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        this.applyBlur(delta);
+        context.fillGradient(0, 0, width, height, 0xCC0B0F17, 0xE0080B12);
+    }
+
+    @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        context.fillGradient(0, 0, width, height, 0xDF0B0F17, 0xEE080B12);
+        super.render(context, mouseX, mouseY, delta);
 
         int halfGap = 6;
         int cardW = (panelWidth - halfGap * 2) / 2;
@@ -123,8 +129,6 @@ public final class CompareScreen extends Screen {
             context.drawCenteredTextWithShadow(textRenderer, Text.translatable("text.minecraftwealth.compare.no_breakdown"),
                     width / 2, panelTop + panelHeight / 2, 0xFF64748B);
         }
-
-        super.render(context, mouseX, mouseY, delta);
     }
 
     private void drawPlayerCard(DrawContext context, int x, int y, int w, int h,
