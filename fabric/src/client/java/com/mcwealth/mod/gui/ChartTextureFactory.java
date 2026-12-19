@@ -42,7 +42,12 @@ public final class ChartTextureFactory {
 
     public record RenderedChart(Identifier textureId, NativeImageBackedTexture texture, int width, int height) {
         public void close() {
-            texture.close();
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client != null && client.getTextureManager() != null) {
+                client.getTextureManager().destroyTexture(textureId);
+            } else {
+                texture.close();
+            }
         }
     }
 
@@ -101,7 +106,7 @@ public final class ChartTextureFactory {
         chart.getStyler().setLegendBackgroundColor(BG);
         chart.getStyler().setLegendVisible(true);
         chart.getStyler().setPlotBorderVisible(false);
-        chart.getStyler().setAnnotationType(org.knowm.xchart.style.PieStyler.AnnotationType.LabelAndPercentage);
+        chart.getStyler().setLabelType(org.knowm.xchart.style.PieStyler.LabelType.NameAndPercentage);
 
         boolean any = false;
         for (Map.Entry<String, Double> entry : byCategory.entrySet()) {
@@ -124,7 +129,7 @@ public final class ChartTextureFactory {
         styleBase(chart.getStyler());
         chart.getStyler().setLegendVisible(true);
         chart.getStyler().setXAxisLabelRotation(20);
-        chart.getStyler().setHasAnnotations(false);
+        chart.getStyler().setLabelsVisible(false);
 
         List<String> labels = new ArrayList<>();
         List<Double> selfValues = new ArrayList<>();
@@ -165,12 +170,20 @@ public final class ChartTextureFactory {
         NativeImage nativeImage = new NativeImage(w, h, false);
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                nativeImage.setColorArgb(x, y, image.getRGB(x, y));
+                nativeImage.setColor(x, y, argbToAbgr(image.getRGB(x, y)));
             }
         }
-        NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "minecraftwealth_" + key, nativeImage);
+        NativeImageBackedTexture texture = new NativeImageBackedTexture(nativeImage);
         String uniqueKey = "minecraftwealth_" + key + "_" + COUNTER.incrementAndGet();
         Identifier id = MinecraftClient.getInstance().getTextureManager().registerDynamicTexture(uniqueKey, texture);
         return new RenderedChart(id, texture, w, h);
+    }
+
+    private static int argbToAbgr(int argb) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (argb >>> 16) & 0xFF;
+        int g = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        return (a << 24) | (b << 16) | (g << 8) | r;
     }
 }

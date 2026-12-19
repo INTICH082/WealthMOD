@@ -1,5 +1,19 @@
 # Minecraft Wealth
 
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-green.svg)](https://www.minecraft.net/)
+[![Loaders](https://img.shields.io/badge/Loaders-Fabric%20%7C%20NeoForge-blue.svg)](#)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+**Minecraft Wealth** calculates each player's net worth across their inventory, armor, offhand, ender chest (recursively inside shulker boxes up to depth 8), and a persistent bank balance. Prices are fully customizable via JSON without recompiling (`config/minecraftwealth/prices.json`, live reload with `/wealth reload`).
+
+- **Fabric (full):** XChart history/rank & composition charts, top valuable items with 3D icons & tooltips, clickable leaderboard GUI (`/forbes`), player comparison (`/wealth compare`), toggleable HUD, item price tooltips, 7 milestone advancements (`$1M`–`$1T`), optional Discord webhook, optional built-in web dashboard, Mod Menu / Cloth Config integration, and a public API.
+- **NeoForge (server-side):** Commands, economy, leaderboard, advancements, Discord webhook, and web dashboard (GUI/HUD/tooltips not yet ported).
+- **Per-world storage:** `economy.json`, `leaderboard.json`, and `history.json` are stored under `<world>/minecraftwealth/` so singleplayer worlds stay isolated; configs (`prices.json`, `discord.json`, `web.json`) live in `config/minecraftwealth/`.
+
+---
+
+## Описание (RU)
+
 Мод, который подсчитывает состояние игрока на основе стоимости игровых
 ресурсов: инвентарь, экипировка, оффхенд, эндер-сундук (включая предметы
 **внутри шалкеров**, рекурсивно) и банковский баланс. Цены настраиваются
@@ -33,12 +47,12 @@ minecraft-wealth/
 | Загрузчики модов     | **Fabric** (Loader 0.16.9) + **NeoForge** (21.1.x, черновик) | Fabric — самый лёгкий и быстрый вариант без тяжёлых интеграций; NeoForge — для серверов, которые уже завязаны на его экосистему |
 | Minecraft            | **1.21.1**                                    | Текущий стабильный modding-таргет с максимальной поддержкой экосистемы обоих загрузчиков |
 | Java                 | **21** (LTS)                                  | Требование текущего Fabric Loom / NeoForge ModDevGradle toolchain |
-| Сборка               | **Gradle 8.10**, multi-module: Fabric Loom 1.9 (`fabric/`) + ModDevGradle 2.x (`neoforge/`) | Официальные тулчейны каждого загрузчика; `common/` — обычный `java-library`, без Minecraft-плагинов вообще |
-| Fabric API           | 0.106.1+1.21.1                                | Команды, лайфсайкл-события, датаген |
+| Сборка               | **Gradle 8.10**, multi-module: Fabric Loom 1.8.13 (`fabric/`) + ModDevGradle 2.0.141 (`neoforge/`) | Официальные тулчейны каждого загрузчика; `common/` — обычный `java-library`, без Minecraft-плагинов вообще |
+| Fabric API           | 0.116.19+1.21.1                                | Команды, лайфсайкл-события, датаген |
 | Конфиг-GUI (опц., только Fabric) | Cloth Config API 15.x + Mod Menu 11.x | Стандарт де-факто для GUI-конфигов на Fabric |
 | Графики (только Fabric) | XChart 3.8.7 (embedded, jar-in-jar)        | Красивый line/pie/bar-рендер без переписывания GL-пайплайна; результат выводится как обычная текстура |
 | Хранилище цен        | JSON (`config/minecraftwealth/prices.json`)   | Человекочитаемо, легко версионировать в git, не требует миграций |
-| Хранилище лидерборда | JSON (`config/minecraftwealth/leaderboard.json`), асинхронная запись с дебаунсом | Датасет крошечный (по записи на игрока), embedded DB была бы overkill; при росте до тысяч игроков — заменить `LeaderboardService` на SQLite-реализацию за тем же интерфейсом |
+| Хранилище лидерборда | JSON (`<world>/minecraftwealth/leaderboard.json`), асинхронная запись с дебаунсом | Датасет крошечный (по записи на игрока), embedded DB была бы overkill; при росте до тысяч игроков — заменить `LeaderboardService` на SQLite-реализацию за тем же интерфейсом |
 
 ## Структура кода
 
@@ -116,7 +130,7 @@ com.mcwealth.mod
 
 ## Экономика (Vault-подобный API)
 
-Помимо считаемого по предметам состояния, есть отдельный **банковский баланс** — простой персистентный леджер (`config/minecraftwealth/economy.json`), не привязанный к инвентарю. Он суммируется в общий `total` как категория `BANK` и доступен другим модам через `WealthAPI`:
+Помимо считаемого по предметам состояния, есть отдельный **банковский баланс** — простой персистентный леджер (`<world>/minecraftwealth/economy.json`), не привязанный к инвентарю. Он суммируется в общий `total` как категория `BANK` и доступен другим модам через `WealthAPI`:
 
 ```java
 double balance = WealthAPI.getBankBalance(playerUuid);
@@ -219,8 +233,8 @@ WealthAPI.transferBankBalance(fromUuid, toUuid, 100.0);
 ## API для других модов
 
 ```java
-// build.gradle другого мода
-modImplementation "com.mcwealth:minecraft-wealth:1.0.0"
+// build.gradle другого мода (Fabric)
+modImplementation "com.mcwealth:minecraft-wealth-fabric:1.0.0"
 ```
 
 ```java

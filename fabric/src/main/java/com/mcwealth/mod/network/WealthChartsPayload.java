@@ -12,8 +12,10 @@ public record WealthChartsPayload(String json) implements CustomPayload {
     public static final CustomPayload.Id<WealthChartsPayload> ID =
             new CustomPayload.Id<>(Identifier.of(MinecraftWealthMod.MOD_ID, "wealth_charts"));
 
+    private static final int MAX_JSON_LENGTH = 500_000;
+
     public static final PacketCodec<RegistryByteBuf, WealthChartsPayload> CODEC = PacketCodec.tuple(
-            PacketCodecs.STRING, WealthChartsPayload::json,
+            PacketCodecs.string(MAX_JSON_LENGTH), WealthChartsPayload::json,
             WealthChartsPayload::new);
 
     @Override

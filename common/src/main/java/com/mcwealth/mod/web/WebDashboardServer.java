@@ -1,13 +1,12 @@
 package com.mcwealth.mod.web;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.google.gson.Gson;
 import com.mcwealth.mod.storage.LeaderboardEntry;
 import com.mcwealth.mod.storage.LeaderboardService;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -17,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class WebDashboardServer {
@@ -29,6 +29,7 @@ public final class WebDashboardServer {
 
     private final LeaderboardService leaderboard;
     private HttpServer server;
+    private ExecutorService executor;
 
     public WebDashboardServer(LeaderboardService leaderboard) {
         this.leaderboard = leaderboard;
@@ -38,19 +39,24 @@ public final class WebDashboardServer {
         server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/", this::handleIndex);
         server.createContext("/api/leaderboard", this::handleApiLeaderboard);
-        server.setExecutor(Executors.newFixedThreadPool(2, r -> {
+        executor = Executors.newFixedThreadPool(2, r -> {
             Thread thread = new Thread(r, "minecraftwealth-web");
             thread.setDaemon(true);
             return thread;
-        }));
+        });
+        server.setExecutor(executor);
         server.start();
-        LOGGER.info("Minecraft Wealth web dashboard listening on port {}", port);
+        LOGGER.info("Minecraft Wealth web dashboard listening on port {}", getPort());
     }
 
     public void stop() {
         if (server != null) {
             server.stop(0);
             server = null;
+        }
+        if (executor != null) {
+            executor.shutdownNow();
+            executor = null;
         }
     }
 
@@ -59,8 +65,13 @@ public final class WebDashboardServer {
     }
 
     private void handleIndex(HttpExchange exchange) throws IOException {
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendEmpty(exchange, 405);
+            return;
+        }
         byte[] body = INDEX_HTML.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+        exchange.getResponseHeaders().add("X-Content-Type-Options", "nosniff");
         exchange.sendResponseHeaders(200, body.length);
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(body);
@@ -68,6 +79,10 @@ public final class WebDashboardServer {
     }
 
     private void handleApiLeaderboard(HttpExchange exchange) throws IOException {
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendEmpty(exchange, 405);
+            return;
+        }
         int count = parseCount(exchange.getRequestURI().getQuery());
         List<LeaderboardEntry> top = leaderboard.top(count);
 
@@ -83,11 +98,17 @@ public final class WebDashboardServer {
 
         byte[] body = GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
+        exchange.getResponseHeaders().add("X-Content-Type-Options", "nosniff");
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         exchange.sendResponseHeaders(200, body.length);
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(body);
         }
+    }
+
+    private static void sendEmpty(HttpExchange exchange, int status) throws IOException {
+        exchange.sendResponseHeaders(status, -1);
+        exchange.close();
     }
 
     private static int parseCount(String query) {
@@ -133,19 +154,34 @@ public final class WebDashboardServer {
             <p class="empty" id="empty" style="display:none">No data yet.</p>
             <script>
               async function refresh() {
-                const res = await fetch('/api/leaderboard?count=100');
-                const rows = await res.json();
-                const tbody = document.querySelector('#board tbody');
-                const empty = document.querySelector('#empty');
-                if (!rows.length) {
-                  tbody.innerHTML = '';
-                  empty.style.display = 'block';
-                  return;
+                try {
+                  const res = await fetch('/api/leaderboard?count=100');
+                  if (!res.ok) return;
+                  const rows = await res.json();
+                  const tbody = document.querySelector('#board tbody');
+                  const empty = document.querySelector('#empty');
+                  tbody.replaceChildren();
+                  if (!rows.length) {
+                    empty.style.display = 'block';
+                    return;
+                  }
+                  empty.style.display = 'none';
+                  for (const r of rows) {
+                    const tr = document.createElement('tr');
+                    const tdRank = document.createElement('td');
+                    tdRank.className = 'rank';
+                    tdRank.textContent = '#' + r.rank;
+                    const tdName = document.createElement('td');
+                    tdName.textContent = r.name;
+                    const tdWealth = document.createElement('td');
+                    tdWealth.className = 'wealth';
+                    tdWealth.textContent = '$' + Number(r.wealth).toLocaleString(undefined, {maximumFractionDigits: 2});
+                    tr.append(tdRank, tdName, tdWealth);
+                    tbody.append(tr);
+                  }
+                } catch (err) {
+                  console.error('Failed to refresh leaderboard', err);
                 }
-                empty.style.display = 'none';
-                tbody.innerHTML = rows.map(r =>
-                  `<tr><td class="rank">#${r.rank}</td><td>${r.name}</td><td class="wealth">$${r.wealth.toLocaleString(undefined, {maximumFractionDigits: 2})}</td></tr>`
-                ).join('');
               }
               refresh();
               setInterval(refresh, 5000);

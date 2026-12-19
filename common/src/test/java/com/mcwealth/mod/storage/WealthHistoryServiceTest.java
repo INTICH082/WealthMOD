@@ -65,4 +65,22 @@ class WealthHistoryServiceTest {
         assertEquals(1, points.size());
         assertEquals(42.0, points.get(0).total());
     }
+
+    @Test
+    void recordsBankCategoryAndReturnsImmutableCopy(@TempDir Path tempDir) {
+        UUID player = UUID.randomUUID();
+        WealthResult result = WealthResult.builder(player, "Alex")
+                .add(WealthCategory.INVENTORY, 50.0)
+                .add(WealthCategory.BANK, 250.0)
+                .build();
+
+        WealthHistoryService history = new WealthHistoryService(tempDir);
+        history.record(result, 1);
+
+        List<HistoryPoint> points = history.get(player);
+        assertEquals(300.0, points.get(0).total());
+        assertEquals(250.0, points.get(0).bank());
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+                () -> points.add(points.get(0)));
+    }
 }

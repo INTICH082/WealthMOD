@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import com.mcwealth.mod.economy.WealthCategory;
 import com.mcwealth.mod.economy.WealthResult;
@@ -14,10 +15,12 @@ import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -49,21 +52,29 @@ public final class WealthHistoryService {
         this.file = configDir.resolve("history.json");
     }
 
-    public void load() {
+    public synchronized void load() {
+        history.clear();
         if (!Files.exists(file)) {
             return;
         }
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             Map<UUID, List<HistoryPoint>> loaded = GSON.fromJson(reader, MAP_TYPE);
             if (loaded != null) {
-                history.putAll(loaded);
+                loaded.forEach((id, points) -> {
+                    if (id != null && points != null) {
+                        history.put(id, new ArrayList<>(points));
+                    }
+                });
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Failed to load history.json", e);
         }
     }
 
     public synchronized void record(WealthResult result, int rank) {
+        if (!Double.isFinite(result.total())) {
+            return;
+        }
         List<HistoryPoint> points = history.computeIfAbsent(result.playerId(), id -> new ArrayList<>());
         Map<WealthCategory, Double> byCategory = result.byCategory();
         points.add(new HistoryPoint(
@@ -73,6 +84,7 @@ public final class WealthHistoryService {
                 byCategory.getOrDefault(WealthCategory.ENDER_CHEST, 0.0D),
                 byCategory.getOrDefault(WealthCategory.EQUIPMENT, 0.0D),
                 byCategory.getOrDefault(WealthCategory.HAND, 0.0D),
+                byCategory.getOrDefault(WealthCategory.BANK, 0.0D),
                 rank));
         while (points.size() > MAX_POINTS_PER_PLAYER) {
             points.remove(0);
@@ -81,8 +93,9 @@ public final class WealthHistoryService {
         scheduleSave();
     }
 
-    public List<HistoryPoint> get(UUID playerId) {
-        return history.getOrDefault(playerId, List.of());
+    public synchronized List<HistoryPoint> get(UUID playerId) {
+        List<HistoryPoint> points = history.get(playerId);
+        return points == null ? List.of() : List.copyOf(points);
     }
 
     private void scheduleSave() {
@@ -103,20 +116,29 @@ public final class WealthHistoryService {
     }
 
     public void saveNow() {
+        Map<UUID, List<HistoryPoint>> snapshot;
+        synchronized (this) {
+            snapshot = new HashMap<>(history.size());
+            history.forEach((id, points) -> snapshot.put(id, new ArrayList<>(points)));
+        }
         try {
             Files.createDirectories(file.getParent());
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
-                GSON.toJson(history, MAP_TYPE, writer);
+                GSON.toJson(snapshot, MAP_TYPE, writer);
             }
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             LOGGER.error("Failed to save history.json", e);
         }
     }
 
     public void shutdown() {
-        if (dirty.get()) {
+        if (dirty.compareAndSet(true, false)) {
             saveNow();
         }
         ioExecutor.shutdown();

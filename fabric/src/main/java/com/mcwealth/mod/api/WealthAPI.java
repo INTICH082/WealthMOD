@@ -1,7 +1,6 @@
 package com.mcwealth.mod.api;
 
 import com.mcwealth.mod.MinecraftWealthMod;
-import com.mcwealth.mod.advancement.ModAdvancements;
 import com.mcwealth.mod.economy.WealthResult;
 import com.mcwealth.mod.storage.LeaderboardEntry;
 import net.minecraft.item.Item;
@@ -18,11 +17,8 @@ public final class WealthAPI {
     }
 
     public static WealthResult getWealth(ServerPlayerEntity player) {
-        WealthResult result = MinecraftWealthMod.getInstance().wealthCache().getOrCompute(player);
-        MinecraftWealthMod.getInstance().leaderboard().update(result.playerId(), result.playerName(), result.total());
-        ModAdvancements.WEALTH_MILESTONE.trigger(player, result.total());
-        WealthChangeCallback.EVENT.invoker().onWealthComputed(player, result);
-        return result;
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        return mod.autoUpdateService().recalculate(player);
     }
 
     public static Optional<Double> getCachedWealth(UUID playerId) {

@@ -12,8 +12,10 @@ public record ForbesPayload(String json) implements CustomPayload {
     public static final CustomPayload.Id<ForbesPayload> ID =
             new CustomPayload.Id<>(Identifier.of(MinecraftWealthMod.MOD_ID, "forbes_board"));
 
+    private static final int MAX_JSON_LENGTH = 500_000;
+
     public static final PacketCodec<RegistryByteBuf, ForbesPayload> CODEC = PacketCodec.tuple(
-            PacketCodecs.STRING, ForbesPayload::json,
+            PacketCodecs.string(MAX_JSON_LENGTH), ForbesPayload::json,
             ForbesPayload::new);
 
     @Override

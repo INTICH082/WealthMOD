@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -57,6 +59,8 @@ public final class LeaderboardService {
     }
 
     public void load() {
+        entries.clear();
+        cachedTop = null;
         if (!Files.exists(file)) {
             return;
         }
@@ -64,17 +68,24 @@ public final class LeaderboardService {
             List<LeaderboardEntry> loaded = GSON.fromJson(reader, ENTRY_LIST_TYPE);
             if (loaded != null) {
                 for (LeaderboardEntry entry : loaded) {
-                    entries.put(entry.playerId(), entry);
+                    if (entry != null && entry.playerId() != null && entry.playerName() != null
+                            && Double.isFinite(entry.wealth())) {
+                        entries.put(entry.playerId(), entry);
+                    }
                 }
             }
             cachedTop = computeTop();
             LOGGER.info("Loaded {} leaderboard entries", entries.size());
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Failed to load leaderboard.json", e);
         }
     }
 
     public synchronized void update(UUID playerId, String playerName, double wealth) {
+        if (!Double.isFinite(wealth)) {
+            LOGGER.warn("Ignoring non-finite wealth value {} for {}", wealth, playerName);
+            return;
+        }
         LeaderboardEntry newEntry = new LeaderboardEntry(playerId, playerName, wealth, System.currentTimeMillis());
         entries.put(playerId, newEntry);
         dirty.set(true);
@@ -160,14 +171,18 @@ public final class LeaderboardService {
             try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(snapshot, ENTRY_LIST_TYPE, writer);
             }
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             LOGGER.error("Failed to save leaderboard.json", e);
         }
     }
 
     public void shutdown() {
-        if (dirty.get()) {
+        if (dirty.compareAndSet(true, false)) {
             saveNow();
         }
         ioExecutor.shutdown();

@@ -4,6 +4,7 @@ import com.mcwealth.mod.MinecraftWealthMod;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.advancement.criterion.AbstractCriterion;
+import net.minecraft.predicate.entity.EntityPredicate;
 import net.minecraft.predicate.entity.LootContextPredicate;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Identifier;
@@ -26,7 +27,7 @@ public final class WealthMilestoneCriterion extends AbstractCriterion<WealthMile
     public record Conditions(Optional<LootContextPredicate> player, double amount) implements AbstractCriterion.Conditions {
 
         public static final Codec<Conditions> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-                LootContextPredicate.OPTIONAL_CODEC.forGetter(Conditions::player),
+                EntityPredicate.LOOT_CONTEXT_PREDICATE_CODEC.optionalFieldOf("player").forGetter(Conditions::player),
                 Codec.DOUBLE.fieldOf("amount").forGetter(Conditions::amount)
         ).apply(instance, Conditions::new));
 

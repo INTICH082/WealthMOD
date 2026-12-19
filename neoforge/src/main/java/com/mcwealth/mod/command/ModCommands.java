@@ -1,7 +1,6 @@
 package com.mcwealth.mod.command;
 
 import com.mcwealth.mod.MinecraftWealthModNeoForge;
-import com.mcwealth.mod.advancement.WealthMilestoneCriterion;
 import com.mcwealth.mod.economy.WealthCategory;
 import com.mcwealth.mod.economy.WealthResult;
 import com.mcwealth.mod.storage.LeaderboardEntry;
@@ -10,23 +9,33 @@ import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 public final class ModCommands {
 
     private static final int DEFAULT_FORBES_SIZE = 50;
-    private static final long GRAPH_COOLDOWN_MS = 2000;
+    private static final long COMPARE_COOLDOWN_MS = 2000;
     private static final RateLimiter RATE_LIMITER = new RateLimiter();
 
     private ModCommands() {
+    }
+
+    public static void forgetPlayer(UUID playerId) {
+        RATE_LIMITER.forget(playerId);
     }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -39,9 +48,11 @@ public final class ModCommands {
                         .executes(ModCommands::reload))
                 .then(Commands.literal("compare")
                         .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests(ModCommands::suggestPlayerNames)
                                 .executes(ModCommands::compare)))
                 .then(Commands.literal("pay")
                         .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests(ModCommands::suggestOnlinePlayerNames)
                                 .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
                                         .executes(ModCommands::pay))))
                 .then(Commands.literal("economy")
@@ -75,25 +86,45 @@ public final class ModCommands {
                         .executes(ctx -> showLeaderboard(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count")))));
     }
 
+    private static CompletableFuture<Suggestions> suggestOnlinePlayerNames(
+            CommandContext<CommandSourceStack> ctx, SuggestionsBuilder builder) {
+        List<String> names = new ArrayList<>();
+        ctx.getSource().getServer().getPlayerList().getPlayers()
+                .forEach(p -> names.add(p.getGameProfile().getName()));
+        return SharedSuggestionProvider.suggest(names, builder);
+    }
+
+    private static CompletableFuture<Suggestions> suggestPlayerNames(
+            CommandContext<CommandSourceStack> ctx, SuggestionsBuilder builder) {
+        List<String> names = new ArrayList<>();
+        ctx.getSource().getServer().getPlayerList().getPlayers()
+                .forEach(p -> names.add(p.getGameProfile().getName()));
+        var leaderboard = MinecraftWealthModNeoForge.getInstance().leaderboard();
+        if (leaderboard != null) {
+            leaderboard.top(100).forEach(e -> names.add(e.playerName()));
+        }
+        return SharedSuggestionProvider.suggest(names, builder);
+    }
+
     private static int showWealth(CommandSourceStack source, ServerPlayer target) {
-        WealthResult result = MinecraftWealthModNeoForge.getInstance().wealthCache().getOrCompute(target);
-        MinecraftWealthModNeoForge.getInstance().leaderboard().update(result.playerId(), result.playerName(), result.total());
-        MinecraftWealthModNeoForge.getInstance().milestoneCriterion().trigger(target, result.total());
+        WealthResult result = MinecraftWealthModNeoForge.getInstance().autoUpdateService().recalculate(target);
 
         boolean self = source.getEntity() instanceof ServerPlayer requester && requester.getUUID().equals(target.getUUID());
         if (self) {
-            source.sendSuccess(() -> Component.literal("Your wealth: " + format(result.total())), false);
+            source.sendSuccess(() -> Component.translatable("command.minecraftwealth.wealth.self", format(result.total())), false);
         } else {
-            source.sendSuccess(() -> Component.literal(target.getGameProfile().getName() + "'s wealth: " + format(result.total())), false);
+            source.sendSuccess(() -> Component.translatable("command.minecraftwealth.wealth.other",
+                    target.getGameProfile().getName(), format(result.total())), false);
         }
 
-        source.sendSuccess(() -> Component.literal("Breakdown:"), false);
+        source.sendSuccess(() -> Component.translatable("command.minecraftwealth.wealth.breakdown.header"), false);
         for (WealthCategory category : WealthCategory.values()) {
             double value = result.byCategory().getOrDefault(category, 0.0D);
             if (value <= 0.0D) {
                 continue;
             }
-            source.sendSuccess(() -> Component.literal("  " + category.name() + ": " + format(value)), false);
+            source.sendSuccess(() -> Component.translatable("command.minecraftwealth.wealth.breakdown.line",
+                    Component.translatable(category.translationKey()), format(value)), false);
         }
         return (int) Math.min(Integer.MAX_VALUE, result.total());
     }
@@ -101,27 +132,30 @@ public final class ModCommands {
     private static int showLeaderboard(CommandSourceStack source, int count) {
         List<LeaderboardEntry> top = MinecraftWealthModNeoForge.getInstance().leaderboard().top(count);
         if (top.isEmpty()) {
-            source.sendSuccess(() -> Component.literal("The leaderboard is empty."), false);
+            source.sendSuccess(() -> Component.translatable("command.minecraftwealth.forbes.empty"), false);
             return 0;
         }
-        source.sendSuccess(() -> Component.literal("=== Wealth Leaderboard ==="), false);
+        source.sendSuccess(() -> Component.translatable("command.minecraftwealth.forbes.header"), false);
         for (int i = 0; i < top.size(); i++) {
             LeaderboardEntry entry = top.get(i);
             int rank = i + 1;
-            source.sendSuccess(() -> Component.literal("#" + rank + " " + entry.playerName() + " - " + format(entry.wealth())), false);
+            source.sendSuccess(() -> Component.translatable("command.minecraftwealth.forbes.line",
+                    rank, entry.playerName(), format(entry.wealth())), false);
         }
         return top.size();
     }
 
     private static int reload(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
         try {
-            int count = MinecraftWealthModNeoForge.getInstance().configManager().reload();
-            source.sendSuccess(() -> Component.literal("Price configuration reloaded (" + count + " entries)."), true);
+            int count = mod.configManager().reload();
+            source.sendSuccess(() -> Component.translatable("command.minecraftwealth.reload.success", count), true);
+            mod.onPricesReloaded(source.getServer());
             return count;
         } catch (IOException e) {
             MinecraftWealthModNeoForge.LOGGER.error("Failed to reload prices.json", e);
-            source.sendFailure(Component.literal("Failed to reload price configuration, see console."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.reload.error"));
             return 0;
         }
     }
@@ -129,37 +163,36 @@ public final class ModCommands {
     private static int compare(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         if (!(source.getEntity() instanceof ServerPlayer self)) {
-            source.sendFailure(Component.literal("Only players can compare wealth."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.compare.players_only"));
             return 0;
         }
-        if (!RATE_LIMITER.tryAcquire(self.getUUID(), "compare", GRAPH_COOLDOWN_MS)) {
-            source.sendFailure(Component.literal("Please wait a moment before using this command again."));
+        if (!RATE_LIMITER.tryAcquire(self.getUUID(), "compare", COMPARE_COOLDOWN_MS)) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.ratelimited"));
             return 0;
         }
 
         String targetName = StringArgumentType.getString(ctx, "player");
         if (targetName.equalsIgnoreCase(self.getGameProfile().getName())) {
-            source.sendFailure(Component.literal("Pick someone else to compare with."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.compare.self"));
             return 0;
         }
 
-        WealthResult selfResult = MinecraftWealthModNeoForge.getInstance().wealthCache().getOrCompute(self);
-        MinecraftWealthModNeoForge.getInstance().leaderboard().update(selfResult.playerId(), selfResult.playerName(), selfResult.total());
+        MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
+        WealthResult selfResult = mod.autoUpdateService().recalculate(self);
 
         ServerPlayer onlineTarget = source.getServer().getPlayerList().getPlayerByName(targetName);
         double otherTotal;
         String otherName;
         boolean online;
         if (onlineTarget != null) {
-            WealthResult targetResult = MinecraftWealthModNeoForge.getInstance().wealthCache().getOrCompute(onlineTarget);
-            MinecraftWealthModNeoForge.getInstance().leaderboard().update(targetResult.playerId(), targetResult.playerName(), targetResult.total());
+            WealthResult targetResult = mod.autoUpdateService().recalculate(onlineTarget);
             otherTotal = targetResult.total();
             otherName = targetResult.playerName();
             online = true;
         } else {
-            LeaderboardEntry cached = MinecraftWealthModNeoForge.getInstance().leaderboard().findByName(targetName);
+            LeaderboardEntry cached = mod.leaderboard().findByName(targetName);
             if (cached == null) {
-                source.sendFailure(Component.literal("No known wealth data for '" + targetName + "'."));
+                source.sendFailure(Component.translatable("command.minecraftwealth.compare.not_found", targetName));
                 return 0;
             }
             otherTotal = cached.wealth();
@@ -169,13 +202,14 @@ public final class ModCommands {
 
         double diff = selfResult.total() - otherTotal;
         source.sendSuccess(() -> Component.literal(selfResult.playerName() + ": " + format(selfResult.total())), false);
-        source.sendSuccess(() -> Component.literal(otherName + ": " + format(otherTotal) + (online ? "" : " (offline, last known)")), false);
+        source.sendSuccess(() -> Component.literal(otherName + ": " + format(otherTotal))
+                .append(online ? Component.empty() : Component.literal(" ").append(Component.translatable("text.minecraftwealth.compare.offline"))), false);
         if (diff > 0) {
-            source.sendSuccess(() -> Component.literal("You are richer by " + format(diff)), false);
+            source.sendSuccess(() -> Component.translatable("text.minecraftwealth.compare.richer", formatPlain(diff)), false);
         } else if (diff < 0) {
-            source.sendSuccess(() -> Component.literal("You are poorer by " + format(-diff)), false);
+            source.sendSuccess(() -> Component.translatable("text.minecraftwealth.compare.poorer", formatPlain(-diff)), false);
         } else {
-            source.sendSuccess(() -> Component.literal("You're exactly even."), false);
+            source.sendSuccess(() -> Component.translatable("text.minecraftwealth.compare.equal"), false);
         }
         return 1;
     }
@@ -183,51 +217,76 @@ public final class ModCommands {
     private static int pay(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         if (!(source.getEntity() instanceof ServerPlayer sender)) {
-            source.sendFailure(Component.literal("Only players can pay other players."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.pay.players_only"));
             return 0;
         }
         String targetName = StringArgumentType.getString(ctx, "player");
         double amount = DoubleArgumentType.getDouble(ctx, "amount");
+        if (!Double.isFinite(amount) || amount <= 0.0D) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.economy.invalid_amount"));
+            return 0;
+        }
 
         ServerPlayer target = source.getServer().getPlayerList().getPlayerByName(targetName);
         if (target == null) {
-            source.sendFailure(Component.literal("Player '" + targetName + "' is not online."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.pay.not_found", targetName));
             return 0;
         }
         if (target.getUUID().equals(sender.getUUID())) {
-            source.sendFailure(Component.literal("You can't pay yourself."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.pay.self"));
             return 0;
         }
 
-        boolean ok = MinecraftWealthModNeoForge.getInstance().economy().transfer(sender.getUUID(), target.getUUID(), amount);
+        MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
+        boolean ok = mod.economy().transfer(sender.getUUID(), target.getUUID(), amount);
         if (!ok) {
-            source.sendFailure(Component.literal("Insufficient bank balance."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.pay.insufficient"));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal("You paid " + format(amount) + " to " + target.getGameProfile().getName() + "."), false);
-        target.sendSystemMessage(Component.literal("You received " + format(amount) + " from " + sender.getGameProfile().getName() + "."));
+        mod.refreshPlayerWealth(sender);
+        mod.refreshPlayerWealth(target);
+        source.sendSuccess(() -> Component.translatable("command.minecraftwealth.pay.success", format(amount), target.getGameProfile().getName()), false);
+        target.sendSystemMessage(Component.translatable("command.minecraftwealth.pay.received", format(amount), sender.getGameProfile().getName()));
         return 1;
     }
 
     private static int economyGive(CommandSourceStack source, ServerPlayer target, double amount) {
-        double newBalance = MinecraftWealthModNeoForge.getInstance().economy().deposit(target.getUUID(), amount);
-        source.sendSuccess(() -> Component.literal("Gave " + format(amount) + " to " + target.getGameProfile().getName() + " (new balance: " + format(newBalance) + ")."), true);
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.economy.invalid_amount"));
+            return 0;
+        }
+        MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
+        double newBalance = mod.economy().deposit(target.getUUID(), amount);
+        mod.refreshPlayerWealth(target);
+        source.sendSuccess(() -> Component.translatable("command.minecraftwealth.economy.give", format(amount), target.getGameProfile().getName(), format(newBalance)), true);
         return 1;
     }
 
     private static int economyTake(CommandSourceStack source, ServerPlayer target, double amount) {
-        boolean ok = MinecraftWealthModNeoForge.getInstance().economy().withdraw(target.getUUID(), amount);
-        if (!ok) {
-            source.sendFailure(Component.literal(target.getGameProfile().getName() + " does not have enough bank balance for that."));
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.economy.invalid_amount"));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal("Took " + format(amount) + " from " + target.getGameProfile().getName() + "."), true);
+        MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
+        boolean ok = mod.economy().withdraw(target.getUUID(), amount);
+        if (!ok) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.economy.insufficient", target.getGameProfile().getName()));
+            return 0;
+        }
+        mod.refreshPlayerWealth(target);
+        source.sendSuccess(() -> Component.translatable("command.minecraftwealth.economy.take", format(amount), target.getGameProfile().getName()), true);
         return 1;
     }
 
     private static int economySet(CommandSourceStack source, ServerPlayer target, double amount) {
-        MinecraftWealthModNeoForge.getInstance().economy().setBalance(target.getUUID(), amount);
-        source.sendSuccess(() -> Component.literal("Set " + target.getGameProfile().getName() + "'s bank balance to " + format(amount) + "."), true);
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.economy.invalid_amount"));
+            return 0;
+        }
+        MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
+        mod.economy().setBalance(target.getUUID(), amount);
+        mod.refreshPlayerWealth(target);
+        source.sendSuccess(() -> Component.translatable("command.minecraftwealth.economy.set", target.getGameProfile().getName(), format(amount)), true);
         return 1;
     }
 
@@ -235,14 +294,18 @@ public final class ModCommands {
         CommandSourceStack source = ctx.getSource();
         var discord = MinecraftWealthModNeoForge.getInstance().discordService();
         if (discord == null || !discord.sendTestMessage()) {
-            source.sendFailure(Component.literal("Discord webhook is not configured. Edit config/minecraftwealth/discord.json."));
+            source.sendFailure(Component.translatable("command.minecraftwealth.discord.not_configured"));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal("Test message sent. Check your Discord channel."), false);
+        source.sendSuccess(() -> Component.translatable("command.minecraftwealth.discord.test_sent"), false);
         return 1;
     }
 
     private static String format(double value) {
-        return "$" + String.format(Locale.ROOT, "%,.2f", value);
+        return "$" + formatPlain(value);
+    }
+
+    private static String formatPlain(double value) {
+        return String.format(Locale.ROOT, "%,.2f", value);
     }
 }

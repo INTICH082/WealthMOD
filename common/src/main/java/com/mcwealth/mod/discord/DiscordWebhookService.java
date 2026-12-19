@@ -1,9 +1,8 @@
 package com.mcwealth.mod.discord;
 
+import com.google.gson.Gson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.google.gson.Gson;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -36,7 +35,7 @@ public final class DiscordWebhookService {
         }
         send(buildEmbedJson(
                 "\uD83D\uDC51 New richest player!",
-                playerName + " is now #1 with **$" + format(wealth) + "**",
+                escapeMarkdown(playerName) + " is now #1 with **$" + format(wealth) + "**",
                 COLOR_GOLD));
     }
 
@@ -52,13 +51,28 @@ public final class DiscordWebhookService {
     }
 
     private void send(String jsonBody) {
+        URI uri;
+        try {
+            uri = URI.create(config.webhookUrl().trim());
+        } catch (IllegalArgumentException e) {
+            LOGGER.warn("Invalid Discord webhook URL", e);
+            return;
+        }
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(config.webhookUrl()))
+                .uri(uri)
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofSeconds(10))
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
                 .build();
-        client.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+        client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenAccept(response -> {
+                    int status = response.statusCode();
+                    if (status < 200 || status >= 300) {
+                        String body = response.body();
+                        String snippet = body != null && body.length() > 200 ? body.substring(0, 200) : body;
+                        LOGGER.warn("Discord webhook returned HTTP {}: {}", status, snippet);
+                    }
+                })
                 .exceptionally(ex -> {
                     LOGGER.warn("Failed to deliver Discord webhook", ex);
                     return null;
@@ -70,8 +84,26 @@ public final class DiscordWebhookService {
                 "title", title,
                 "description", description,
                 "color", color);
-        Map<String, Object> payload = Map.of("embeds", List.of(embed));
+        Map<String, Object> allowedMentions = Map.of("parse", List.of());
+        Map<String, Object> payload = Map.of(
+                "embeds", List.of(embed),
+                "allowed_mentions", allowedMentions);
         return GSON.toJson(payload);
+    }
+
+    static String escapeMarkdown(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text
+                .replace("\\", "\\\\")
+                .replace("*", "\\*")
+                .replace("_", "\\_")
+                .replace("~", "\\~")
+                .replace("`", "\\`")
+                .replace("|", "\\|")
+                .replace(">", "\\>")
+                .replace("@", "@\u200B");
     }
 
     private static String format(double value) {

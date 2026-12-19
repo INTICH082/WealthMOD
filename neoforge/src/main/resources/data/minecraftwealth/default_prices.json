@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Цены в $ -- внутренняя валюта мода, не привязана к реальным ценам.",
+  "note": "Prices in $ -- internal mod currency, not tied to real-world money.",
   "default_price": 0.0,
   "prices": {
     "minecraft:acacia_boat": 15,
@@ -21,9 +21,9 @@
     "minecraft:acacia_trapdoor": 2,
     "minecraft:acacia_wood": 0.5,
     "minecraft:activator_rail": 4,
-    "minecraft:amethyst_block": 108,
+    "minecraft:amethyst_block": 48,
     "minecraft:amethyst_shard": 12,
-    "minecraft:ancient_debris": 1800,
+    "minecraft:ancient_debris": 550,
     "minecraft:andesite": 0.05,
     "minecraft:anvil": 60,
     "minecraft:apple": 1,
@@ -524,7 +524,7 @@
     "minecraft:netherite_ingot": 2500,
     "minecraft:netherite_leggings": 3600.0,
     "minecraft:netherite_pickaxe": 3000,
-    "minecraft:netherite_scrap": 900,
+    "minecraft:netherite_scrap": 565,
     "minecraft:netherite_shovel": 3000,
     "minecraft:netherite_sword": 3000,
     "minecraft:netherrack": 0.05,

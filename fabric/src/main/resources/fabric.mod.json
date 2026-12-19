@@ -3,10 +3,12 @@
   "id": "minecraftwealth",
   "version": "${version}",
   "name": "Minecraft Wealth",
-  "description": "Подсчитывает состояние игрока на основе стоимости игровых ресурсов: инвентарь, эндер-сундук, шалкеры. Настраиваемые цены через JSON, таблица лидеров, API для других модов.",
+  "description": "Tracks each player's net worth across inventory, armor, offhand, ender chest (recursively inside shulker boxes), and bank balance. Customizable JSON prices, leaderboard GUI, XChart analytics, HUD, price tooltips, advancements, Discord webhook, web dashboard, and mod API.",
   "authors": ["INTICH082"],
   "contact": {
-    "sources": "https://github.com/INTICH082/minecraft-wealth"
+    "homepage": "https://github.com/INTICH082/minecraft-wealth",
+    "sources": "https://github.com/INTICH082/minecraft-wealth",
+    "issues": "https://github.com/INTICH082/minecraft-wealth/issues"
   },
   "license": "MIT",
   "icon": "assets/minecraftwealth/icon.png",
@@ -22,9 +24,6 @@
       "com.mcwealth.mod.config.WealthModMenuIntegration"
     ]
   },
-  "mixins": [
-    "minecraftwealth.mixins.json"
-  ],
   "depends": {
     "fabricloader": ">=0.16.9",
     "minecraft": "~1.21.1",

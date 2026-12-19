@@ -25,6 +25,7 @@ public final class CompareScreen extends Screen {
 
     @Override
     protected void init() {
+        closeChart();
         if (data.otherOnline() && hasNonZero(data.otherByCategory())) {
             chart = ChartTextureFactory.compareChart(
                     data.selfName(), data.selfByCategory(),
@@ -44,8 +45,13 @@ public final class CompareScreen extends Screen {
 
     @Override
     public void removed() {
+        closeChart();
+    }
+
+    private void closeChart() {
         if (chart != null) {
             chart.close();
+            chart = null;
         }
     }
 

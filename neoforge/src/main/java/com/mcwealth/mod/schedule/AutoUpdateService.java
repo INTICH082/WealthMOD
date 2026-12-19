@@ -1,6 +1,7 @@
 package com.mcwealth.mod.schedule;
 
 import com.mcwealth.mod.advancement.WealthMilestoneCriterion;
+import com.mcwealth.mod.api.WealthChangeEvent;
 import com.mcwealth.mod.economy.InventoryFingerprint;
 import com.mcwealth.mod.economy.WealthCache;
 import com.mcwealth.mod.economy.WealthCalculator;
@@ -9,6 +10,7 @@ import com.mcwealth.mod.storage.LeaderboardService;
 import com.mcwealth.mod.storage.WealthHistoryService;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.List;
 import java.util.Map;
@@ -87,6 +89,7 @@ public final class AutoUpdateService {
         leaderboard.update(result.playerId(), result.playerName(), result.total());
         lastResults.put(result.playerId(), result);
         milestoneCriterion.trigger(player, result.total());
+        NeoForge.EVENT_BUS.post(new WealthChangeEvent(player, result));
         return result;
     }
 
@@ -99,6 +102,7 @@ public final class AutoUpdateService {
 
     public void forget(UUID playerId) {
         fingerprints.remove(playerId);
+        lastResults.remove(playerId);
     }
 
     public WealthResult getLastResult(UUID playerId) {

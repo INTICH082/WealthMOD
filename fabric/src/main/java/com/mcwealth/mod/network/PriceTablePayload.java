@@ -12,8 +12,10 @@ public record PriceTablePayload(String json) implements CustomPayload {
     public static final CustomPayload.Id<PriceTablePayload> ID =
             new CustomPayload.Id<>(Identifier.of(MinecraftWealthMod.MOD_ID, "price_table"));
 
+    private static final int MAX_JSON_LENGTH = 2_000_000;
+
     public static final PacketCodec<RegistryByteBuf, PriceTablePayload> CODEC = PacketCodec.tuple(
-            PacketCodecs.STRING, PriceTablePayload::json,
+            PacketCodecs.string(MAX_JSON_LENGTH), PriceTablePayload::json,
             PriceTablePayload::new);
 
     @Override

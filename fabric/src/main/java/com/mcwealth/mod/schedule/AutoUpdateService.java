@@ -1,6 +1,7 @@
 package com.mcwealth.mod.schedule;
 
 import com.mcwealth.mod.advancement.ModAdvancements;
+import com.mcwealth.mod.api.WealthChangeCallback;
 import com.mcwealth.mod.economy.InventoryFingerprint;
 import com.mcwealth.mod.economy.WealthCache;
 import com.mcwealth.mod.economy.WealthCalculator;
@@ -86,6 +87,7 @@ public final class AutoUpdateService {
         leaderboard.update(result.playerId(), result.playerName(), result.total());
         lastResults.put(result.playerId(), result);
         ModAdvancements.WEALTH_MILESTONE.trigger(player, result.total());
+        WealthChangeCallback.EVENT.invoker().onWealthComputed(player, result);
 
         if (ServerPlayNetworking.canSend(player, WealthHudPayload.ID)) {
             ServerPlayNetworking.send(player, new WealthHudPayload(result.total()));
@@ -102,6 +104,7 @@ public final class AutoUpdateService {
 
     public void forget(UUID playerId) {
         fingerprints.remove(playerId);
+        lastResults.remove(playerId);
     }
 
     public WealthResult getLastResult(UUID playerId) {

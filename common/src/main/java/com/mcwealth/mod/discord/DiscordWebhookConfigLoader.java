@@ -1,11 +1,11 @@
 package com.mcwealth.mod.discord;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -35,12 +35,17 @@ public final class DiscordWebhookConfigLoader {
                 if (root == null) {
                     return DiscordWebhookConfig.defaults();
                 }
-                boolean enabled = root.has("enabled") && root.get("enabled").getAsBoolean();
-                String url = root.has("webhookUrl") ? root.get("webhookUrl").getAsString() : "";
-                boolean notifyOnNewRichest = !root.has("notifyOnNewRichest") || root.get("notifyOnNewRichest").getAsBoolean();
+                boolean enabled = root.has("enabled") && root.get("enabled").isJsonPrimitive()
+                        && root.get("enabled").getAsBoolean();
+                String url = root.has("webhookUrl") && root.get("webhookUrl").isJsonPrimitive()
+                        ? root.get("webhookUrl").getAsString().trim()
+                        : "";
+                boolean notifyOnNewRichest = !root.has("notifyOnNewRichest")
+                        || (root.get("notifyOnNewRichest").isJsonPrimitive()
+                        && root.get("notifyOnNewRichest").getAsBoolean());
                 return new DiscordWebhookConfig(enabled, url, notifyOnNewRichest);
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Failed to load discord.json, Discord webhook stays disabled", e);
             return DiscordWebhookConfig.defaults();
         }
@@ -48,8 +53,8 @@ public final class DiscordWebhookConfigLoader {
 
     private static void seedDefaultFile(Path file) throws IOException {
         JsonObject root = new JsonObject();
-        root.addProperty("_comment", "Создайте вебхук в настройках канала Discord (Интеграции -> Вебхуки), "
-                + "вставьте его URL ниже и включите enabled: true. Перезапустите сервер или выполните /wealth discord test для проверки.");
+        root.addProperty("_comment", "Create a webhook in your Discord channel settings (Integrations -> Webhooks), "
+                + "paste its HTTPS URL below, and set enabled: true. Restart the server or run /wealth discord test.");
         root.addProperty("enabled", false);
         root.addProperty("webhookUrl", "");
         root.addProperty("notifyOnNewRichest", true);

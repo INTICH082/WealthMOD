@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -45,15 +47,20 @@ public final class EconomyService {
     }
 
     public void load() {
+        balances.clear();
         if (!Files.exists(file)) {
             return;
         }
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             Map<UUID, Double> loaded = GSON.fromJson(reader, MAP_TYPE);
             if (loaded != null) {
-                balances.putAll(loaded);
+                loaded.forEach((id, value) -> {
+                    if (id != null && value != null && Double.isFinite(value) && value >= 0.0D) {
+                        balances.put(id, value);
+                    }
+                });
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Failed to load economy.json", e);
         }
     }
@@ -63,22 +70,38 @@ public final class EconomyService {
     }
 
     public boolean has(UUID playerId, double amount) {
-        return getBalance(playerId) >= amount;
+        return Double.isFinite(amount) && amount >= 0.0D && getBalance(playerId) >= amount;
     }
 
     public void setBalance(UUID playerId, double amount) {
+        if (!Double.isFinite(amount)) {
+            throw new IllegalArgumentException("Amount must be finite: " + amount);
+        }
         balances.put(playerId, Math.max(0.0D, amount));
         markDirty();
     }
 
     public double deposit(UUID playerId, double amount) {
-        double newBalance = balances.merge(playerId, Math.max(0.0D, amount), Double::sum);
+        if (!Double.isFinite(amount)) {
+            throw new IllegalArgumentException("Amount must be finite: " + amount);
+        }
+        if (amount <= 0.0D) {
+            return getBalance(playerId);
+        }
+        double newBalance = balances.compute(playerId, (id, current) -> {
+            double base = current == null ? 0.0D : current;
+            double sum = base + amount;
+            return Double.isFinite(sum) ? sum : base;
+        });
         markDirty();
         return newBalance;
     }
 
     public boolean withdraw(UUID playerId, double amount) {
-        if (amount <= 0) {
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            return false;
+        }
+        if (amount == 0.0D) {
             return true;
         }
         double[] result = new double[1];
@@ -99,7 +122,7 @@ public final class EconomyService {
     }
 
     public boolean transfer(UUID fromPlayer, UUID toPlayer, double amount) {
-        if (amount <= 0) {
+        if (!Double.isFinite(amount) || amount <= 0.0D || fromPlayer.equals(toPlayer)) {
             return false;
         }
         if (!withdraw(fromPlayer, amount)) {
@@ -138,14 +161,18 @@ public final class EconomyService {
             try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(balances, MAP_TYPE, writer);
             }
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             LOGGER.error("Failed to save economy.json", e);
         }
     }
 
     public void shutdown() {
-        if (dirty.get()) {
+        if (dirty.compareAndSet(true, false)) {
             saveNow();
         }
         ioExecutor.shutdown();

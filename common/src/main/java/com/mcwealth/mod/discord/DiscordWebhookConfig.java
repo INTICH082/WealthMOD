@@ -1,5 +1,7 @@
 package com.mcwealth.mod.discord;
 
+import java.net.URI;
+
 public record DiscordWebhookConfig(boolean enabled, String webhookUrl, boolean notifyOnNewRichest) {
 
     public static DiscordWebhookConfig defaults() {
@@ -7,6 +9,14 @@ public record DiscordWebhookConfig(boolean enabled, String webhookUrl, boolean n
     }
 
     public boolean isUsable() {
-        return enabled && webhookUrl != null && !webhookUrl.isBlank();
+        if (!enabled || webhookUrl == null || webhookUrl.isBlank()) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(webhookUrl.trim());
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && !uri.getHost().isBlank();
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 }

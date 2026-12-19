@@ -2,7 +2,6 @@ package com.mcwealth.mod.command;
 
 import com.google.gson.Gson;
 import com.mcwealth.mod.MinecraftWealthMod;
-import com.mcwealth.mod.advancement.ModAdvancements;
 import com.mcwealth.mod.economy.WealthCategory;
 import com.mcwealth.mod.economy.WealthResult;
 import com.mcwealth.mod.network.ChartData;
@@ -18,6 +17,8 @@ import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.command.CommandSource;
@@ -33,6 +34,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 public final class ModCommands {
@@ -49,6 +52,10 @@ public final class ModCommands {
 
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> registerCommands(dispatcher));
+    }
+
+    public static void forgetPlayer(UUID playerId) {
+        RATE_LIMITER.forget(playerId);
     }
 
     private static void registerCommands(CommandDispatcher<ServerCommandSource> dispatcher) {
@@ -69,6 +76,7 @@ public final class ModCommands {
                                 .executes(ModCommands::compare)))
                 .then(CommandManager.literal("pay")
                         .then(CommandManager.argument("player", StringArgumentType.word())
+                                .suggests(ModCommands::suggestOnlinePlayerNames)
                                 .then(CommandManager.argument("amount", DoubleArgumentType.doubleArg(0.01))
                                         .executes(ModCommands::pay))))
                 .then(CommandManager.literal("economy")
@@ -102,20 +110,29 @@ public final class ModCommands {
                         .executes(ctx -> showLeaderboard(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count")))));
     }
 
-    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestPlayerNames(
-            CommandContext<ServerCommandSource> ctx, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+    private static CompletableFuture<Suggestions> suggestOnlinePlayerNames(
+            CommandContext<ServerCommandSource> ctx, SuggestionsBuilder builder) {
         List<String> names = new ArrayList<>();
         ctx.getSource().getServer().getPlayerManager().getPlayerList()
                 .forEach(p -> names.add(p.getGameProfile().getName()));
-        MinecraftWealthMod.getInstance().leaderboard().top(100)
-                .forEach(e -> names.add(e.playerName()));
+        return CommandSource.suggestMatching(names, builder);
+    }
+
+    private static CompletableFuture<Suggestions> suggestPlayerNames(
+            CommandContext<ServerCommandSource> ctx, SuggestionsBuilder builder) {
+        List<String> names = new ArrayList<>();
+        ctx.getSource().getServer().getPlayerManager().getPlayerList()
+                .forEach(p -> names.add(p.getGameProfile().getName()));
+        var leaderboard = MinecraftWealthMod.getInstance().leaderboard();
+        if (leaderboard != null) {
+            leaderboard.top(100).forEach(e -> names.add(e.playerName()));
+        }
         return CommandSource.suggestMatching(names, builder);
     }
 
     private static int showWealth(ServerCommandSource source, ServerPlayerEntity target) {
-        WealthResult result = MinecraftWealthMod.getInstance().wealthCache().getOrCompute(target);
-        MinecraftWealthMod.getInstance().leaderboard().update(result.playerId(), result.playerName(), result.total());
-        ModAdvancements.WEALTH_MILESTONE.trigger(target, result.total());
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        WealthResult result = mod.autoUpdateService().recalculate(target);
 
         boolean self = source.getEntity() instanceof ServerPlayerEntity requester && requester.getUuid().equals(target.getUuid());
         String headerKey = self ? "command.minecraftwealth.wealth.self" : "command.minecraftwealth.wealth.other";
@@ -171,15 +188,11 @@ public final class ModCommands {
 
     private static int reload(CommandContext<ServerCommandSource> ctx) {
         ServerCommandSource source = ctx.getSource();
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
         try {
-            int count = MinecraftWealthMod.getInstance().configManager().reload();
+            int count = mod.configManager().reload();
             source.sendFeedback(() -> Text.translatable("command.minecraftwealth.reload.success", count), true);
-            String json = MinecraftWealthMod.getInstance().buildPriceTableJson();
-            for (ServerPlayerEntity online : source.getServer().getPlayerManager().getPlayerList()) {
-                if (ServerPlayNetworking.canSend(online, com.mcwealth.mod.network.PriceTablePayload.ID)) {
-                    ServerPlayNetworking.send(online, new com.mcwealth.mod.network.PriceTablePayload(json));
-                }
-            }
+            mod.onPricesReloaded(source.getServer());
             return count;
         } catch (IOException e) {
             MinecraftWealthMod.LOGGER.error("Failed to reload prices.json", e);
@@ -198,11 +211,19 @@ public final class ModCommands {
             return 0;
         }
 
-        WealthResult result = MinecraftWealthMod.getInstance().wealthCache().getOrCompute(target);
-        MinecraftWealthMod.getInstance().leaderboard().update(result.playerId(), result.playerName(), result.total());
-        ModAdvancements.WEALTH_MILESTONE.trigger(target, result.total());
-        int rank = MinecraftWealthMod.getInstance().leaderboard().rankOf(target.getUuid());
-        MinecraftWealthMod.getInstance().history().record(result, rank);
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        WealthResult result = mod.autoUpdateService().recalculate(target);
+
+        if (!ServerPlayNetworking.canSend(requester, WealthChartsPayload.ID)) {
+            return showWealth(source, target);
+        }
+
+        List<HistoryPoint> historyPoints = mod.history().get(target.getUuid());
+        if (historyPoints.isEmpty()) {
+            int rank = mod.leaderboard().rankOf(target.getUuid());
+            mod.history().record(result, rank);
+            historyPoints = mod.history().get(target.getUuid());
+        }
 
         Map<String, Double> byCategory = categoriesToMap(result);
 
@@ -210,7 +231,6 @@ public final class ModCommands {
                 .map(item -> new ChartData.ItemEntry(item.itemId(), item.value()))
                 .collect(Collectors.toList());
 
-        List<HistoryPoint> historyPoints = MinecraftWealthMod.getInstance().history().get(target.getUuid());
         List<ChartData.HistoryEntry> history = historyPoints.stream()
                 .map(p -> new ChartData.HistoryEntry(p.timestampMillis(), p.total(), p.rank()))
                 .collect(Collectors.toList());
@@ -237,28 +257,42 @@ public final class ModCommands {
             return 0;
         }
 
-        WealthResult selfResult = MinecraftWealthMod.getInstance().wealthCache().getOrCompute(self);
-        MinecraftWealthMod.getInstance().leaderboard().update(selfResult.playerId(), selfResult.playerName(), selfResult.total());
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        WealthResult selfResult = mod.autoUpdateService().recalculate(self);
         Map<String, Double> selfByCategory = categoriesToMap(selfResult);
 
         ServerPlayerEntity onlineTarget = source.getServer().getPlayerManager().getPlayer(targetName);
+        CompareData data;
         if (onlineTarget != null) {
-            WealthResult targetResult = MinecraftWealthMod.getInstance().wealthCache().getOrCompute(onlineTarget);
-            MinecraftWealthMod.getInstance().leaderboard().update(targetResult.playerId(), targetResult.playerName(), targetResult.total());
-            CompareData data = new CompareData(selfResult.playerName(), selfResult.total(), selfByCategory,
+            WealthResult targetResult = mod.autoUpdateService().recalculate(onlineTarget);
+            data = new CompareData(selfResult.playerName(), selfResult.total(), selfByCategory,
                     targetResult.playerName(), targetResult.total(), categoriesToMap(targetResult), true);
+        } else {
+            LeaderboardEntry cached = mod.leaderboard().findByName(targetName);
+            if (cached == null) {
+                source.sendError(Text.translatable("command.minecraftwealth.compare.not_found", targetName));
+                return 0;
+            }
+            data = new CompareData(selfResult.playerName(), selfResult.total(), selfByCategory,
+                    cached.playerName(), cached.wealth(), Map.of(), false);
+        }
+
+        if (ServerPlayNetworking.canSend(self, ComparePayload.ID)) {
             ServerPlayNetworking.send(self, new ComparePayload(GSON.toJson(data)));
             return 1;
         }
 
-        LeaderboardEntry cached = MinecraftWealthMod.getInstance().leaderboard().findByName(targetName);
-        if (cached == null) {
-            source.sendError(Text.translatable("command.minecraftwealth.compare.not_found", targetName));
-            return 0;
+        double diff = data.selfTotal() - data.otherTotal();
+        source.sendFeedback(() -> Text.literal(data.selfName() + ": " + format(data.selfTotal())), false);
+        source.sendFeedback(() -> Text.literal(data.otherName() + ": " + format(data.otherTotal()))
+                .append(data.otherOnline() ? Text.empty() : Text.literal(" ").append(Text.translatable("text.minecraftwealth.compare.offline"))), false);
+        if (diff > 0) {
+            source.sendFeedback(() -> Text.translatable("text.minecraftwealth.compare.richer", formatPlain(diff)), false);
+        } else if (diff < 0) {
+            source.sendFeedback(() -> Text.translatable("text.minecraftwealth.compare.poorer", formatPlain(-diff)), false);
+        } else {
+            source.sendFeedback(() -> Text.translatable("text.minecraftwealth.compare.equal"), false);
         }
-        CompareData data = new CompareData(selfResult.playerName(), selfResult.total(), selfByCategory,
-                cached.playerName(), cached.wealth(), Map.of(), false);
-        ServerPlayNetworking.send(self, new ComparePayload(GSON.toJson(data)));
         return 1;
     }
 
@@ -278,6 +312,10 @@ public final class ModCommands {
         }
         String targetName = StringArgumentType.getString(ctx, "player");
         double amount = DoubleArgumentType.getDouble(ctx, "amount");
+        if (!Double.isFinite(amount) || amount <= 0.0D) {
+            source.sendError(Text.translatable("command.minecraftwealth.economy.invalid_amount"));
+            return 0;
+        }
 
         ServerPlayerEntity target = source.getServer().getPlayerManager().getPlayer(targetName);
         if (target == null) {
@@ -289,34 +327,55 @@ public final class ModCommands {
             return 0;
         }
 
-        boolean ok = MinecraftWealthMod.getInstance().economy().transfer(sender.getUuid(), target.getUuid(), amount);
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        boolean ok = mod.economy().transfer(sender.getUuid(), target.getUuid(), amount);
         if (!ok) {
             source.sendError(Text.translatable("command.minecraftwealth.pay.insufficient"));
             return 0;
         }
+        mod.refreshPlayerWealth(sender);
+        mod.refreshPlayerWealth(target);
         source.sendFeedback(() -> Text.translatable("command.minecraftwealth.pay.success", format(amount), target.getGameProfile().getName()), false);
         target.sendMessage(Text.translatable("command.minecraftwealth.pay.received", format(amount), sender.getGameProfile().getName()));
         return 1;
     }
 
     private static int economyGive(ServerCommandSource source, ServerPlayerEntity target, double amount) {
-        double newBalance = MinecraftWealthMod.getInstance().economy().deposit(target.getUuid(), amount);
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            source.sendError(Text.translatable("command.minecraftwealth.economy.invalid_amount"));
+            return 0;
+        }
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        double newBalance = mod.economy().deposit(target.getUuid(), amount);
+        mod.refreshPlayerWealth(target);
         source.sendFeedback(() -> Text.translatable("command.minecraftwealth.economy.give", format(amount), target.getGameProfile().getName(), format(newBalance)), true);
         return 1;
     }
 
     private static int economyTake(ServerCommandSource source, ServerPlayerEntity target, double amount) {
-        boolean ok = MinecraftWealthMod.getInstance().economy().withdraw(target.getUuid(), amount);
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            source.sendError(Text.translatable("command.minecraftwealth.economy.invalid_amount"));
+            return 0;
+        }
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        boolean ok = mod.economy().withdraw(target.getUuid(), amount);
         if (!ok) {
             source.sendError(Text.translatable("command.minecraftwealth.economy.insufficient", target.getGameProfile().getName()));
             return 0;
         }
+        mod.refreshPlayerWealth(target);
         source.sendFeedback(() -> Text.translatable("command.minecraftwealth.economy.take", format(amount), target.getGameProfile().getName()), true);
         return 1;
     }
 
     private static int economySet(ServerCommandSource source, ServerPlayerEntity target, double amount) {
-        MinecraftWealthMod.getInstance().economy().setBalance(target.getUuid(), amount);
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            source.sendError(Text.translatable("command.minecraftwealth.economy.invalid_amount"));
+            return 0;
+        }
+        MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
+        mod.economy().setBalance(target.getUuid(), amount);
+        mod.refreshPlayerWealth(target);
         source.sendFeedback(() -> Text.translatable("command.minecraftwealth.economy.set", target.getGameProfile().getName(), format(amount)), true);
         return 1;
     }
@@ -333,6 +392,10 @@ public final class ModCommands {
     }
 
     private static String format(double value) {
-        return "$" + String.format(Locale.ROOT, "%,.2f", value);
+        return "$" + formatPlain(value);
+    }
+
+    private static String formatPlain(double value) {
+        return String.format(Locale.ROOT, "%,.2f", value);
     }
 }

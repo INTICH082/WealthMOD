@@ -87,4 +87,38 @@ class WebDashboardServerTest {
         long rankOccurrences = response.body().split("\"rank\"").length - 1;
         assertEquals(3, rankOccurrences);
     }
+
+    @Test
+    void indexPageUsesSafeDomInsertionInsteadOfInnerHtml(@TempDir Path tempDir) throws IOException, InterruptedException {
+        LeaderboardService leaderboard = new LeaderboardService(tempDir);
+        server = new WebDashboardServer(leaderboard);
+        server.start(0);
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + server.getPort() + "/"))
+                .GET()
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("textContent"));
+        assertTrue(!response.body().contains("innerHTML"));
+    }
+
+    @Test
+    void rejectsNonGetRequests(@TempDir Path tempDir) throws IOException, InterruptedException {
+        LeaderboardService leaderboard = new LeaderboardService(tempDir);
+        server = new WebDashboardServer(leaderboard);
+        server.start(0);
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + server.getPort() + "/api/leaderboard"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(405, response.statusCode());
+    }
 }

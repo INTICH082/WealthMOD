@@ -17,7 +17,9 @@ import com.mcwealth.mod.storage.WealthHistoryService;
 import com.mcwealth.mod.web.WebDashboardConfig;
 import com.mcwealth.mod.web.WebDashboardConfigLoader;
 import com.mcwealth.mod.web.WebDashboardServer;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
@@ -32,10 +34,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.file.Path;
 
-// Средний риск: точные имена/пакеты ивентов (ServerTickEvent.Post, LivingDeathEvent,
-// PlayerEvent.PlayerLoggedInEvent/-OutEvent, RegisterCommandsEvent) не проверены компиляцией.
-// Логика внутри обработчиков должна остаться верной, даже если имена классов поменяются.
 @Mod(MinecraftWealthModNeoForge.MOD_ID)
 public final class MinecraftWealthModNeoForge {
 
@@ -61,17 +61,7 @@ public final class MinecraftWealthModNeoForge {
         configManager = new ConfigManager(priceRegistry);
         configManager.initialize();
 
-        economy = new EconomyService(configManager.configDir());
-        wealthCalculator = new WealthCalculator(priceRegistry, economy);
-        wealthCache = new WealthCache(wealthCalculator);
-        leaderboard = new LeaderboardService(configManager.configDir());
-        history = new WealthHistoryService(configManager.configDir());
-
         ModAdvancements.register(modEventBus);
-        autoUpdateService = new AutoUpdateService(wealthCalculator, leaderboard, history, wealthCache,
-                WealthMilestoneCriterion.WEALTH_MILESTONE.get());
-
-        modEventBus.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.register(this);
 
         LOGGER.info("Minecraft Wealth (NeoForge) initialized with {} priced items", priceRegistry.size());
@@ -79,10 +69,22 @@ public final class MinecraftWealthModNeoForge {
 
     @SubscribeEvent
     public void onServerStarting(ServerStartingEvent event) {
+        Path worldDataDir = event.getServer().getWorldPath(LevelResource.ROOT).resolve(MOD_ID);
+
+        // Recreate storage services per world so switching worlds in singleplayer never reuses terminated executors
+        // or mixes balances/leaderboards/history across saves.
+        economy = new EconomyService(worldDataDir);
+        leaderboard = new LeaderboardService(worldDataDir);
+        history = new WealthHistoryService(worldDataDir);
+        wealthCalculator = new WealthCalculator(priceRegistry, economy);
+        wealthCache = new WealthCache(wealthCalculator);
+        autoUpdateService = new AutoUpdateService(wealthCalculator, leaderboard, history, wealthCache,
+                WealthMilestoneCriterion.WEALTH_MILESTONE.get());
+
         DiscordWebhookConfig discordConfig = DiscordWebhookConfigLoader.load(configManager.configDir());
         discordService = new DiscordWebhookService(discordConfig);
         leaderboard.setTopChangeListener((newTop, previousTop) -> {
-            if (previousTop != null) {
+            if (previousTop != null && discordService != null) {
                 discordService.announceNewRichest(newTop.playerName(), newTop.wealth());
             }
         });
@@ -105,26 +107,40 @@ public final class MinecraftWealthModNeoForge {
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
-        leaderboard.shutdown();
-        history.shutdown();
-        economy.shutdown();
+        if (leaderboard != null) {
+            leaderboard.shutdown();
+        }
+        if (history != null) {
+            history.shutdown();
+        }
+        if (economy != null) {
+            economy.shutdown();
+        }
         if (webDashboard != null) {
             webDashboard.stop();
+            webDashboard = null;
         }
+        discordService = null;
+        autoUpdateService = null;
+        wealthCache = null;
+        wealthCalculator = null;
     }
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
-        autoUpdateService.tick(event.getServer());
+        if (autoUpdateService != null) {
+            autoUpdateService.tick(event.getServer());
+        }
     }
 
+    @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
         ModCommands.register(event.getDispatcher());
     }
 
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
+        if (event.getEntity() instanceof ServerPlayer player && autoUpdateService != null) {
             autoUpdateService.recalculate(player);
         }
     }
@@ -132,14 +148,40 @@ public final class MinecraftWealthModNeoForge {
     @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            autoUpdateService.forget(player.getUUID());
+            if (autoUpdateService != null) {
+                autoUpdateService.forget(player.getUUID());
+            }
+            if (wealthCache != null) {
+                wealthCache.invalidate(player.getUUID());
+            }
+            ModCommands.forgetPlayer(player.getUUID());
         }
     }
 
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
+        if (event.getEntity() instanceof ServerPlayer player && autoUpdateService != null) {
             autoUpdateService.recalculateAndRecordHistory(player);
+        }
+    }
+
+    public void onPricesReloaded(MinecraftServer server) {
+        if (wealthCache != null) {
+            wealthCache.clear();
+        }
+        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            if (autoUpdateService != null) {
+                autoUpdateService.recalculate(online);
+            }
+        }
+    }
+
+    public void refreshPlayerWealth(ServerPlayer player) {
+        if (wealthCache != null) {
+            wealthCache.invalidate(player.getUUID());
+        }
+        if (autoUpdateService != null) {
+            autoUpdateService.recalculate(player);
         }
     }
 

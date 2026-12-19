@@ -1,5 +1,6 @@
 package com.mcwealth.mod;
 
+import com.google.gson.Gson;
 import com.mcwealth.mod.advancement.ModAdvancements;
 import com.mcwealth.mod.command.ModCommands;
 import com.mcwealth.mod.config.ConfigManager;
@@ -29,10 +30,14 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.WorldSavePath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -41,6 +46,7 @@ public final class MinecraftWealthMod implements ModInitializer {
     public static final String MOD_ID = "minecraftwealth";
     public static final Logger LOGGER = LoggerFactory.getLogger("Minecraft Wealth");
 
+    private static final Gson GSON = new Gson();
     private static MinecraftWealthMod instance;
 
     private final PriceRegistry priceRegistry = new PriceRegistry();
@@ -61,13 +67,6 @@ public final class MinecraftWealthMod implements ModInitializer {
         configManager = new ConfigManager(priceRegistry);
         configManager.initialize();
 
-        economy = new EconomyService(configManager.configDir());
-        wealthCalculator = new WealthCalculator(priceRegistry, economy);
-        wealthCache = new WealthCache(wealthCalculator);
-        leaderboard = new LeaderboardService(configManager.configDir());
-        history = new WealthHistoryService(configManager.configDir());
-        autoUpdateService = new AutoUpdateService(wealthCalculator, leaderboard, history, wealthCache);
-
         ModAdvancements.register();
 
         PayloadTypeRegistry.playS2C().register(WealthChartsPayload.ID, WealthChartsPayload.CODEC);
@@ -78,60 +77,122 @@ public final class MinecraftWealthMod implements ModInitializer {
 
         ModCommands.register();
 
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            DiscordWebhookConfig discordConfig = DiscordWebhookConfigLoader.load(configManager.configDir());
-            discordService = new DiscordWebhookService(discordConfig);
-            leaderboard.setTopChangeListener((newTop, previousTop) -> {
-                if (previousTop != null) {
-                    discordService.announceNewRichest(newTop.playerName(), newTop.wealth());
-                }
-            });
-
-            leaderboard.load();
-            history.load();
-            economy.load();
-
-            WebDashboardConfig webConfig = WebDashboardConfigLoader.load(configManager.configDir());
-            if (webConfig.enabled()) {
-                webDashboard = new WebDashboardServer(leaderboard);
-                try {
-                    webDashboard.start(webConfig.port());
-                } catch (java.io.IOException e) {
-                    LOGGER.error("Failed to start web dashboard on port {}", webConfig.port(), e);
-                    webDashboard = null;
-                }
+        ServerLifecycleEvents.SERVER_STARTED.register(this::onServerStarted);
+        ServerLifecycleEvents.SERVER_STOPPING.register(this::onServerStopping);
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (autoUpdateService != null) {
+                autoUpdateService.tick(server);
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            leaderboard.shutdown();
-            history.shutdown();
-            economy.shutdown();
-            if (webDashboard != null) {
-                webDashboard.stop();
-            }
-        });
-        ServerTickEvents.END_SERVER_TICK.register(autoUpdateService::tick);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            var result = wealthCache.getOrCompute(handler.getPlayer());
-            leaderboard.update(result.playerId(), result.playerName(), result.total());
-            ModAdvancements.WEALTH_MILESTONE.trigger(handler.getPlayer(), result.total());
-            if (ServerPlayNetworking.canSend(handler.getPlayer(), WealthHudPayload.ID)) {
-                ServerPlayNetworking.send(handler.getPlayer(), new WealthHudPayload(result.total()));
+            ServerPlayerEntity player = handler.getPlayer();
+            if (autoUpdateService != null) {
+                var result = autoUpdateService.recalculate(player);
+                if (ServerPlayNetworking.canSend(player, WealthHudPayload.ID)) {
+                    ServerPlayNetworking.send(player, new WealthHudPayload(result.total()));
+                }
             }
-            if (ServerPlayNetworking.canSend(handler.getPlayer(), PriceTablePayload.ID)) {
-                ServerPlayNetworking.send(handler.getPlayer(), new PriceTablePayload(buildPriceTableJson()));
+            if (ServerPlayNetworking.canSend(player, PriceTablePayload.ID)) {
+                ServerPlayNetworking.send(player, new PriceTablePayload(buildPriceTableJson()));
             }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            autoUpdateService.forget(handler.getPlayer().getUuid());
+            var uuid = handler.getPlayer().getUuid();
+            if (autoUpdateService != null) {
+                autoUpdateService.forget(uuid);
+            }
+            if (wealthCache != null) {
+                wealthCache.invalidate(uuid);
+            }
+            ModCommands.forgetPlayer(uuid);
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
-            if (entity instanceof ServerPlayerEntity player) {
+            if (entity instanceof ServerPlayerEntity player && autoUpdateService != null) {
                 autoUpdateService.recalculateAndRecordHistory(player);
             }
         });
 
         LOGGER.info("Minecraft Wealth initialized with {} priced items", priceRegistry.size());
+    }
+
+    private void onServerStarted(MinecraftServer server) {
+        Path worldDataDir = server.getSavePath(WorldSavePath.ROOT).resolve(MOD_ID);
+
+        // Recreate storage services per world so switching worlds in singleplayer never reuses terminated executors
+        // or mixes balances/leaderboards/history across saves.
+        economy = new EconomyService(worldDataDir);
+        leaderboard = new LeaderboardService(worldDataDir);
+        history = new WealthHistoryService(worldDataDir);
+        wealthCalculator = new WealthCalculator(priceRegistry, economy);
+        wealthCache = new WealthCache(wealthCalculator);
+        autoUpdateService = new AutoUpdateService(wealthCalculator, leaderboard, history, wealthCache);
+
+        DiscordWebhookConfig discordConfig = DiscordWebhookConfigLoader.load(configManager.configDir());
+        discordService = new DiscordWebhookService(discordConfig);
+        leaderboard.setTopChangeListener((newTop, previousTop) -> {
+            if (previousTop != null && discordService != null) {
+                discordService.announceNewRichest(newTop.playerName(), newTop.wealth());
+            }
+        });
+
+        leaderboard.load();
+        history.load();
+        economy.load();
+
+        WebDashboardConfig webConfig = WebDashboardConfigLoader.load(configManager.configDir());
+        if (webConfig.enabled()) {
+            webDashboard = new WebDashboardServer(leaderboard);
+            try {
+                webDashboard.start(webConfig.port());
+            } catch (IOException e) {
+                LOGGER.error("Failed to start web dashboard on port {}", webConfig.port(), e);
+                webDashboard = null;
+            }
+        }
+    }
+
+    private void onServerStopping(MinecraftServer server) {
+        if (leaderboard != null) {
+            leaderboard.shutdown();
+        }
+        if (history != null) {
+            history.shutdown();
+        }
+        if (economy != null) {
+            economy.shutdown();
+        }
+        if (webDashboard != null) {
+            webDashboard.stop();
+            webDashboard = null;
+        }
+        discordService = null;
+        autoUpdateService = null;
+        wealthCache = null;
+        wealthCalculator = null;
+    }
+
+    public void onPricesReloaded(MinecraftServer server) {
+        if (wealthCache != null) {
+            wealthCache.clear();
+        }
+        String json = buildPriceTableJson();
+        for (ServerPlayerEntity online : server.getPlayerManager().getPlayerList()) {
+            if (autoUpdateService != null) {
+                autoUpdateService.recalculate(online);
+            }
+            if (ServerPlayNetworking.canSend(online, PriceTablePayload.ID)) {
+                ServerPlayNetworking.send(online, new PriceTablePayload(json));
+            }
+        }
+    }
+
+    public void refreshPlayerWealth(ServerPlayerEntity player) {
+        if (wealthCache != null) {
+            wealthCache.invalidate(player.getUuid());
+        }
+        if (autoUpdateService != null) {
+            autoUpdateService.recalculate(player);
+        }
     }
 
     public static MinecraftWealthMod getInstance() {
@@ -178,6 +239,6 @@ public final class MinecraftWealthMod implements ModInitializer {
         Map<String, Double> stringKeyed = priceRegistry.snapshot().entrySet().stream()
                 .collect(Collectors.toMap(e -> e.getKey().toString(), Map.Entry::getValue));
         PriceTableData data = new PriceTableData(stringKeyed, priceRegistry.getDefaultPrice());
-        return new com.google.gson.Gson().toJson(data);
+        return GSON.toJson(data);
     }
 }

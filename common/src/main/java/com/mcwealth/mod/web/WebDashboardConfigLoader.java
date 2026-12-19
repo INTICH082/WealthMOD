@@ -1,10 +1,10 @@
 package com.mcwealth.mod.web;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -35,9 +35,13 @@ public final class WebDashboardConfigLoader {
             }
             try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                 WebDashboardConfig loaded = GSON.fromJson(reader, WebDashboardConfig.class);
-                return loaded != null ? loaded : WebDashboardConfig.defaults();
+                if (loaded == null || loaded.port() < 1 || loaded.port() > 65535) {
+                    LOGGER.warn("Invalid port in web.json, using defaults");
+                    return WebDashboardConfig.defaults();
+                }
+                return loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Failed to load web.json, web dashboard stays disabled", e);
             return WebDashboardConfig.defaults();
         }

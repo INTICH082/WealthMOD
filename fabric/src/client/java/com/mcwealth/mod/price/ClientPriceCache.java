@@ -20,4 +20,9 @@ public final class ClientPriceCache {
     public static double getPrice(String itemId) {
         return PRICES.getOrDefault(itemId, defaultPrice);
     }
+
+    public static void clear() {
+        PRICES.clear();
+        defaultPrice = 0.0D;
+    }
 }

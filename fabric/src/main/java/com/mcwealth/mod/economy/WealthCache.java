@@ -38,4 +38,8 @@ public final class WealthCache {
     public void invalidate(UUID playerId) {
         cache.remove(playerId);
     }
+
+    public void clear() {
+        cache.clear();
+    }
 }

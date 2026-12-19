@@ -31,6 +31,7 @@ public final class WealthChartsScreen extends Screen {
 
     @Override
     protected void init() {
+        closeCharts();
         historyChart = ChartTextureFactory.historyChart(data.history(), CHART_RES_W, CHART_RES_H);
         compositionChart = ChartTextureFactory.compositionChart(data.byCategory(),
                 key -> Text.translatable("text.minecraftwealth.category." + key.toLowerCase(Locale.ROOT)).getString(),
@@ -43,11 +44,17 @@ public final class WealthChartsScreen extends Screen {
 
     @Override
     public void removed() {
+        closeCharts();
+    }
+
+    private void closeCharts() {
         if (historyChart != null) {
             historyChart.close();
+            historyChart = null;
         }
         if (compositionChart != null) {
             compositionChart.close();
+            compositionChart = null;
         }
     }
 
@@ -122,7 +129,7 @@ public final class WealthChartsScreen extends Screen {
             String valueText = "$" + format(item.value());
             context.drawText(textRenderer, Text.literal(valueText), barX + barWidth + 6, rowY + 4, 0xFFFFFF, false);
 
-            if (mouseX >= rowX && mouseX < rowX + iconSize && mouseY >= rowY && mouseY < rowY + iconSize) {
+            if (mouseX >= rowX && mouseX < x + w - 4 && mouseY >= rowY && mouseY < rowY + ICON_ROW_HEIGHT) {
                 hoveredStack = stack;
             }
 

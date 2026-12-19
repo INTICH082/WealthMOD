@@ -22,22 +22,26 @@ jobs:
       - name: Build and test (common + fabric)
         run: gradle :common:build :fabric:build --stacktrace
 
-      # NeoForge is a first draft (see README) -- attempted but never blocks the release.
+      # NeoForge is attempted best-effort so it never blocks a Fabric release.
       - name: Build NeoForge module (best-effort)
         continue-on-error: true
         run: gradle :neoforge:build --stacktrace
 
-      # Requires a MODRINTH_TOKEN repo secret and a real projectId in fabric/build.gradle.
+      # Requires MODRINTH_TOKEN and MODRINTH_PROJECT_ID repo secrets (or modrinth_project_id in gradle.properties).
       - name: Publish Fabric build to Modrinth
-        if: ${{ env.MODRINTH_TOKEN != '' }}
+        if: ${{ env.MODRINTH_TOKEN != '' && env.MODRINTH_PROJECT_ID != '' }}
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_PROJECT_ID: ${{ secrets.MODRINTH_PROJECT_ID }}
         run: gradle :fabric:modrinth --stacktrace
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            fabric/build/libs/*.jar
-            neoforge/build/libs/*.jar
+            fabric/build/libs/minecraft-wealth-fabric-*.jar
+            !fabric/build/libs/*-sources.jar
+            !fabric/build/libs/*-dev.jar
+            neoforge/build/libs/minecraft-wealth-neoforge-*.jar
+            !neoforge/build/libs/*-sources.jar
           generate_release_notes: true

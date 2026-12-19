@@ -3,11 +3,9 @@ package com.mcwealth.mod.api;
 import com.mcwealth.mod.MinecraftWealthModNeoForge;
 import com.mcwealth.mod.economy.WealthResult;
 import com.mcwealth.mod.storage.LeaderboardEntry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
-import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.List;
 import java.util.Optional;
@@ -19,11 +17,7 @@ public final class WealthAPI {
     }
 
     public static WealthResult getWealth(ServerPlayer player) {
-        WealthResult result = MinecraftWealthModNeoForge.getInstance().wealthCache().getOrCompute(player);
-        MinecraftWealthModNeoForge.getInstance().leaderboard().update(result.playerId(), result.playerName(), result.total());
-        MinecraftWealthModNeoForge.getInstance().milestoneCriterion().trigger(player, result.total());
-        NeoForge.EVENT_BUS.post(new WealthChangeEvent(player, result));
-        return result;
+        return MinecraftWealthModNeoForge.getInstance().autoUpdateService().recalculate(player);
     }
 
     public static Optional<Double> getCachedWealth(UUID playerId) {

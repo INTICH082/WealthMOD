@@ -12,8 +12,10 @@ public record ComparePayload(String json) implements CustomPayload {
     public static final CustomPayload.Id<ComparePayload> ID =
             new CustomPayload.Id<>(Identifier.of(MinecraftWealthMod.MOD_ID, "compare"));
 
+    private static final int MAX_JSON_LENGTH = 100_000;
+
     public static final PacketCodec<RegistryByteBuf, ComparePayload> CODEC = PacketCodec.tuple(
-            PacketCodecs.STRING, ComparePayload::json,
+            PacketCodecs.string(MAX_JSON_LENGTH), ComparePayload::json,
             ComparePayload::new);
 
     @Override

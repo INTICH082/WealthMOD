@@ -73,4 +73,30 @@ class EconomyServiceTest {
 
         assertEquals(250.0, second.getBalance(player));
     }
+
+    @Test
+    void rejectsNonFiniteAmountsAndSelfTransfer(@TempDir Path tempDir) {
+        EconomyService economy = new EconomyService(tempDir);
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        economy.deposit(a, 100.0);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> economy.setBalance(a, Double.NaN));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> economy.deposit(a, Double.POSITIVE_INFINITY));
+        assertFalse(economy.withdraw(a, Double.NaN));
+        assertFalse(economy.withdraw(a, -5.0));
+        assertFalse(economy.transfer(a, a, 10.0));
+        assertFalse(economy.transfer(a, b, Double.POSITIVE_INFINITY));
+        assertEquals(100.0, economy.getBalance(a));
+    }
+
+    @Test
+    void handlesCorruptedJsonGracefully(@TempDir Path tempDir) throws java.io.IOException {
+        java.nio.file.Files.writeString(tempDir.resolve("economy.json"), "{broken json");
+        EconomyService economy = new EconomyService(tempDir);
+        economy.load();
+        assertEquals(0.0, economy.getBalance(UUID.randomUUID()));
+    }
 }

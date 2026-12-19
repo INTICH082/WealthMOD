@@ -1,7 +1,7 @@
 plugins {
-	id 'fabric-loom' version '1.9-SNAPSHOT'
+	id 'fabric-loom' version '1.8.13'
 	id 'maven-publish'
-	id 'com.modrinth.minotaur' version '2.+'
+	id 'com.modrinth.minotaur' version '2.8.7'
 }
 
 version = project.mod_version
@@ -80,15 +80,26 @@ jar {
 	from("${rootProject.projectDir}/LICENSE") {
 		rename { "${it}_${project.base.archivesName.get()}" }
 	}
+	from("${rootProject.projectDir}/THIRD_PARTY_NOTICES.md") {
+		rename { "THIRD_PARTY_NOTICES_${project.base.archivesName.get()}.md" }
+	}
 }
+
+def changelogFile = rootProject.file("CHANGELOG.md")
 
 modrinth {
 	token = System.getenv("MODRINTH_TOKEN") ?: ""
-	projectId = "CHANGE_ME_MODRINTH_PROJECT_ID"
+	projectId = System.getenv("MODRINTH_PROJECT_ID") ?: (project.findProperty("modrinth_project_id") ?: "CHANGE_ME_MODRINTH_PROJECT_ID")
 	versionNumber = project.version as String
+	versionName = "Minecraft Wealth ${project.version} (Fabric ${project.minecraft_version})"
 	versionType = "release"
 	uploadFile = tasks.remapJar
 	gameVersions = [project.minecraft_version]
 	loaders = ["fabric"]
-	changelog = System.getenv("CHANGELOG") ?: "See commit history."
+	changelog = System.getenv("CHANGELOG") ?: (changelogFile.exists() ? changelogFile.getText("UTF-8") : "See CHANGELOG.md.")
+	dependencies {
+		required.project "fabric-api"
+		optional.project "modmenu"
+		optional.project "cloth-config"
+	}
 }

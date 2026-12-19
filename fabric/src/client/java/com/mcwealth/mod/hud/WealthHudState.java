@@ -29,4 +29,9 @@ public final class WealthHudState {
     public static void toggle() {
         visible = !visible;
     }
+
+    public static void reset() {
+        lastTotal = 0.0D;
+        hasData = false;
+    }
 }
