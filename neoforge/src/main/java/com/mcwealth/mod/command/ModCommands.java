@@ -1,8 +1,17 @@
 package com.mcwealth.mod.command;
 
+import com.google.gson.Gson;
 import com.mcwealth.mod.MinecraftWealthModNeoForge;
 import com.mcwealth.mod.economy.WealthCategory;
 import com.mcwealth.mod.economy.WealthResult;
+import com.mcwealth.mod.network.ChartData;
+import com.mcwealth.mod.network.CompareData;
+import com.mcwealth.mod.network.ComparePayload;
+import com.mcwealth.mod.network.ForbesData;
+import com.mcwealth.mod.network.ForbesPayload;
+import com.mcwealth.mod.network.ModNetworking;
+import com.mcwealth.mod.network.WealthChartsPayload;
+import com.mcwealth.mod.storage.HistoryPoint;
 import com.mcwealth.mod.storage.LeaderboardEntry;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -20,15 +29,21 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 public final class ModCommands {
 
     private static final int DEFAULT_FORBES_SIZE = 50;
+    private static final long GRAPH_COOLDOWN_MS = 2000;
+    private static final long FORBES_COOLDOWN_MS = 2000;
     private static final long COMPARE_COOLDOWN_MS = 2000;
+    private static final Gson GSON = new Gson();
     private static final RateLimiter RATE_LIMITER = new RateLimiter();
 
     private ModCommands() {
@@ -52,6 +67,11 @@ public final class ModCommands {
                 .then(Commands.literal("reload")
                         .requires(source -> source.hasPermission(2) && cfg().wealthReload())
                         .executes(ModCommands::reload))
+                .then(Commands.literal("graph")
+                        .requires(source -> cfg().wealthGraph())
+                        .executes(ctx -> sendCharts(ctx.getSource(), ctx.getSource().getPlayerOrException()))
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .executes(ctx -> sendCharts(ctx.getSource(), EntityArgument.getPlayer(ctx, "player")))))
                 .then(Commands.literal("compare")
                         .requires(source -> cfg().wealthCompare())
                         .then(Commands.argument("player", StringArgumentType.word())
@@ -152,6 +172,23 @@ public final class ModCommands {
             source.sendSuccess(() -> Component.translatable("command.minecraftwealth.forbes.empty"), false);
             return 0;
         }
+
+        if (source.getEntity() instanceof ServerPlayer player) {
+            if (!RATE_LIMITER.tryAcquire(player.getUUID(), "forbes", FORBES_COOLDOWN_MS)) {
+                source.sendFailure(Component.translatable("command.minecraftwealth.ratelimited"));
+                return 0;
+            }
+            if (ModNetworking.canSend(player, ForbesPayload.TYPE)) {
+                List<ForbesData.Entry> entries = new ArrayList<>(top.size());
+                for (int i = 0; i < top.size(); i++) {
+                    LeaderboardEntry entry = top.get(i);
+                    entries.add(new ForbesData.Entry(i + 1, entry.playerName(), entry.wealth()));
+                }
+                ModNetworking.sendIfSupported(player, new ForbesPayload(GSON.toJson(new ForbesData(entries))));
+                return top.size();
+            }
+        }
+
         source.sendSuccess(() -> Component.translatable("command.minecraftwealth.forbes.header"), false);
         for (int i = 0; i < top.size(); i++) {
             LeaderboardEntry entry = top.get(i);
@@ -181,6 +218,47 @@ public final class ModCommands {
         }
     }
 
+    private static int sendCharts(CommandSourceStack source, ServerPlayer target) {
+        if (!cfg().wealthGraph()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
+        if (!(source.getEntity() instanceof ServerPlayer requester)) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.graph.players_only"));
+            return 0;
+        }
+        if (!RATE_LIMITER.tryAcquire(requester.getUUID(), "graph", GRAPH_COOLDOWN_MS)) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.ratelimited"));
+            return 0;
+        }
+
+        MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
+        WealthResult result = mod.autoUpdateService().recalculate(target);
+
+        if (!ModNetworking.canSend(requester, WealthChartsPayload.TYPE)) {
+            return showWealth(source, target);
+        }
+
+        List<HistoryPoint> historyPoints = mod.history().get(target.getUUID());
+        if (historyPoints.isEmpty()) {
+            int rank = mod.leaderboard().rankOf(target.getUUID());
+            mod.history().record(result, rank);
+            historyPoints = mod.history().get(target.getUUID());
+        }
+
+        Map<String, Double> byCategory = categoriesToMap(result);
+        List<ChartData.ItemEntry> topItems = result.topItems().stream()
+                .map(item -> new ChartData.ItemEntry(item.itemId(), item.value()))
+                .collect(Collectors.toList());
+        List<ChartData.HistoryEntry> history = historyPoints.stream()
+                .map(p -> new ChartData.HistoryEntry(p.timestampMillis(), p.total(), p.rank()))
+                .collect(Collectors.toList());
+
+        ChartData data = new ChartData(result.playerName(), result.total(), byCategory, topItems, history);
+        ModNetworking.sendIfSupported(requester, new WealthChartsPayload(GSON.toJson(data)));
+        return 1;
+    }
+
     private static int compare(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         if (!cfg().wealthCompare()) {
@@ -204,31 +282,33 @@ public final class ModCommands {
 
         MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
         WealthResult selfResult = mod.autoUpdateService().recalculate(self);
+        Map<String, Double> selfByCategory = categoriesToMap(selfResult);
 
         ServerPlayer onlineTarget = source.getServer().getPlayerList().getPlayerByName(targetName);
-        double otherTotal;
-        String otherName;
-        boolean online;
+        CompareData data;
         if (onlineTarget != null) {
             WealthResult targetResult = mod.autoUpdateService().recalculate(onlineTarget);
-            otherTotal = targetResult.total();
-            otherName = targetResult.playerName();
-            online = true;
+            data = new CompareData(selfResult.playerName(), selfResult.total(), selfByCategory,
+                    targetResult.playerName(), targetResult.total(), categoriesToMap(targetResult), true);
         } else {
             LeaderboardEntry cached = mod.leaderboard().findByName(targetName);
             if (cached == null) {
                 source.sendFailure(Component.translatable("command.minecraftwealth.compare.not_found", targetName));
                 return 0;
             }
-            otherTotal = cached.wealth();
-            otherName = cached.playerName();
-            online = false;
+            data = new CompareData(selfResult.playerName(), selfResult.total(), selfByCategory,
+                    cached.playerName(), cached.wealth(), Map.of(), false);
         }
 
-        double diff = selfResult.total() - otherTotal;
-        source.sendSuccess(() -> Component.literal(selfResult.playerName() + ": " + format(selfResult.total())), false);
-        source.sendSuccess(() -> Component.literal(otherName + ": " + format(otherTotal))
-                .append(online ? Component.empty() : Component.literal(" ").append(Component.translatable("text.minecraftwealth.compare.offline"))), false);
+        if (ModNetworking.canSend(self, ComparePayload.TYPE)) {
+            ModNetworking.sendIfSupported(self, new ComparePayload(GSON.toJson(data)));
+            return 1;
+        }
+
+        double diff = data.selfTotal() - data.otherTotal();
+        source.sendSuccess(() -> Component.literal(data.selfName() + ": " + format(data.selfTotal())), false);
+        source.sendSuccess(() -> Component.literal(data.otherName() + ": " + format(data.otherTotal()))
+                .append(data.otherOnline() ? Component.empty() : Component.literal(" ").append(Component.translatable("text.minecraftwealth.compare.offline"))), false);
         if (diff > 0) {
             source.sendSuccess(() -> Component.translatable("text.minecraftwealth.compare.richer", formatPlain(diff)), false);
         } else if (diff < 0) {
@@ -237,6 +317,14 @@ public final class ModCommands {
             source.sendSuccess(() -> Component.translatable("text.minecraftwealth.compare.equal"), false);
         }
         return 1;
+    }
+
+    private static Map<String, Double> categoriesToMap(WealthResult result) {
+        Map<String, Double> map = new LinkedHashMap<>();
+        for (WealthCategory category : WealthCategory.values()) {
+            map.put(category.name(), result.byCategory().getOrDefault(category, 0.0D));
+        }
+        return map;
     }
 
     private static int pay(CommandContext<CommandSourceStack> ctx) {

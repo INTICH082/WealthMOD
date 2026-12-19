@@ -9,7 +9,7 @@ version = "${file.jarVersion}"
 displayName = "Minecraft Wealth"
 displayURL = "https://github.com/INTICH082/minecraft-wealth"
 logoFile = "assets/minecraftwealth/icon.png"
-description = '''Tracks each player's net worth across inventory, armor, offhand, ender chest (recursively inside shulker boxes), and bank balance. Customizable JSON prices, leaderboard, advancements, Discord webhook, web dashboard, and mod API.'''
+description = '''Tracks each player's net worth across inventory, armor, offhand, ender chest (recursively inside shulker boxes), and bank balance. Prices for all 1,332 Minecraft 1.21.1 items, drop-in prices.d overrides, configurable commands, leaderboard GUI, wealth & rank charts, HUD, price tooltips, advancements, Discord webhook, web dashboard, and mod API.'''
 authors = "INTICH082"
 
 [[dependencies.minecraftwealth]]

@@ -1,5 +1,6 @@
 package com.mcwealth.mod;
 
+import com.google.gson.Gson;
 import com.mcwealth.mod.advancement.ModAdvancements;
 import com.mcwealth.mod.advancement.WealthMilestoneCriterion;
 import com.mcwealth.mod.command.CommandConfig;
@@ -12,6 +13,10 @@ import com.mcwealth.mod.discord.DiscordWebhookService;
 import com.mcwealth.mod.economy.PriceRegistry;
 import com.mcwealth.mod.economy.WealthCache;
 import com.mcwealth.mod.economy.WealthCalculator;
+import com.mcwealth.mod.network.ModNetworking;
+import com.mcwealth.mod.network.PriceTableData;
+import com.mcwealth.mod.network.PriceTablePayload;
+import com.mcwealth.mod.network.WealthHudPayload;
 import com.mcwealth.mod.schedule.AutoUpdateService;
 import com.mcwealth.mod.storage.EconomyService;
 import com.mcwealth.mod.storage.LeaderboardService;
@@ -37,6 +42,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Mod(MinecraftWealthModNeoForge.MOD_ID)
 public final class MinecraftWealthModNeoForge {
@@ -44,6 +51,7 @@ public final class MinecraftWealthModNeoForge {
     public static final String MOD_ID = "minecraftwealth";
     public static final Logger LOGGER = LoggerFactory.getLogger("Minecraft Wealth");
 
+    private static final Gson GSON = new Gson();
     private static MinecraftWealthModNeoForge instance;
 
     private final PriceRegistry priceRegistry = new PriceRegistry();
@@ -66,6 +74,7 @@ public final class MinecraftWealthModNeoForge {
         commandConfig = CommandConfigLoader.load(configManager.configDir());
 
         ModAdvancements.register(modEventBus);
+        modEventBus.addListener(ModNetworking::registerPayloads);
         NeoForge.EVENT_BUS.register(this);
 
         LOGGER.info("Minecraft Wealth (NeoForge) initialized with {} priced items", priceRegistry.size());
@@ -145,8 +154,12 @@ public final class MinecraftWealthModNeoForge {
 
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && autoUpdateService != null) {
-            autoUpdateService.recalculate(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            if (autoUpdateService != null) {
+                var result = autoUpdateService.recalculate(player);
+                ModNetworking.sendIfSupported(player, new WealthHudPayload(result.total()));
+            }
+            ModNetworking.sendIfSupported(player, new PriceTablePayload(buildPriceTableJson()));
         }
     }
 
@@ -175,12 +188,21 @@ public final class MinecraftWealthModNeoForge {
         if (wealthCache != null) {
             wealthCache.clear();
         }
+        String json = buildPriceTableJson();
         for (ServerPlayer online : server.getPlayerList().getPlayers()) {
             server.getPlayerList().sendPlayerPermissionLevel(online);
             if (autoUpdateService != null) {
                 autoUpdateService.recalculate(online);
             }
+            ModNetworking.sendIfSupported(online, new PriceTablePayload(json));
         }
+    }
+
+    public String buildPriceTableJson() {
+        Map<String, Double> stringKeyed = priceRegistry.snapshot().entrySet().stream()
+                .collect(Collectors.toMap(e -> e.getKey().toString(), Map.Entry::getValue));
+        PriceTableData data = new PriceTableData(stringKeyed, priceRegistry.getDefaultPrice());
+        return GSON.toJson(data);
     }
 
     public CommandConfig commandConfig() {

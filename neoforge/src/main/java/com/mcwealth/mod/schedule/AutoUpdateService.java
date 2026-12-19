@@ -6,6 +6,8 @@ import com.mcwealth.mod.economy.InventoryFingerprint;
 import com.mcwealth.mod.economy.WealthCache;
 import com.mcwealth.mod.economy.WealthCalculator;
 import com.mcwealth.mod.economy.WealthResult;
+import com.mcwealth.mod.network.ModNetworking;
+import com.mcwealth.mod.network.WealthHudPayload;
 import com.mcwealth.mod.storage.LeaderboardService;
 import com.mcwealth.mod.storage.WealthHistoryService;
 import net.minecraft.server.MinecraftServer;
@@ -90,6 +92,7 @@ public final class AutoUpdateService {
         lastResults.put(result.playerId(), result);
         milestoneCriterion.trigger(player, result.total());
         NeoForge.EVENT_BUS.post(new WealthChangeEvent(player, result));
+        ModNetworking.sendIfSupported(player, new WealthHudPayload(result.total()));
         return result;
     }
 

@@ -6,8 +6,7 @@
 
 **Minecraft Wealth** calculates each player's net worth across their inventory, armor, offhand, ender chest (recursively inside shulker boxes up to depth 8), and a persistent bank balance. Prices are fully customizable via JSON without recompiling (`config/minecraftwealth/prices.json`, live reload with `/wealth reload`).
 
-- **Fabric (full):** XChart history/rank & composition charts, top valuable items with 3D icons & tooltips, clickable leaderboard GUI (`/forbes`), player comparison (`/wealth compare`), toggleable HUD, item price tooltips, 7 milestone advancements (`$1M`–`$1T`), optional Discord webhook, optional built-in web dashboard, Mod Menu / Cloth Config integration, and a public API.
-- **NeoForge (server-side):** Commands, economy, leaderboard, advancements, Discord webhook, and web dashboard (GUI/HUD/tooltips not yet ported).
+- **Fabric & NeoForge (full parity):** Crisp `2×` HiDPI `Graphics2D` history/rank & donut composition charts (no external charting library), top valuable items with 3D icons & tooltips, clickable leaderboard GUI (`/forbes`), player comparison (`/wealth compare`), default-on toggleable HUD, item price tooltips, 7 milestone advancements (`$1M`–`$1T`), configurable commands (`commands.json`), all **1,332** Minecraft 1.21.1 items priced by default, optional Discord webhook, optional built-in web dashboard, and a public API. Mod Menu / Cloth Config integration is included on Fabric.
 - **Per-world storage:** `economy.json`, `leaderboard.json`, and `history.json` are stored under `<world>/minecraftwealth/` so singleplayer worlds stay isolated; configs (`prices.json`, `prices.d/*.json`, `commands.json`, `discord.json`, `web.json`) live in `config/minecraftwealth/`.
 - **Open for modding & forks:** See [MODDING.md](MODDING.md) for drop-in addon price files (`prices.d/*.json`), dynamic item value resolvers, extra wealth sources, and fork guide.
 
