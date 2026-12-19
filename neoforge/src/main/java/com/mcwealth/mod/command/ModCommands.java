@@ -38,25 +38,33 @@ public final class ModCommands {
         RATE_LIMITER.forget(playerId);
     }
 
+    private static CommandConfig cfg() {
+        return MinecraftWealthModNeoForge.getInstance().commandConfig();
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("wealth")
+                .requires(source -> cfg().anyWealthSubcommandEnabled())
                 .executes(ctx -> showWealth(ctx.getSource(), ctx.getSource().getPlayerOrException()))
                 .then(Commands.argument("player", EntityArgument.player())
+                        .requires(source -> cfg().wealth())
                         .executes(ctx -> showWealth(ctx.getSource(), EntityArgument.getPlayer(ctx, "player"))))
                 .then(Commands.literal("reload")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.hasPermission(2) && cfg().wealthReload())
                         .executes(ModCommands::reload))
                 .then(Commands.literal("compare")
+                        .requires(source -> cfg().wealthCompare())
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests(ModCommands::suggestPlayerNames)
                                 .executes(ModCommands::compare)))
                 .then(Commands.literal("pay")
+                        .requires(source -> cfg().wealthPay())
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests(ModCommands::suggestOnlinePlayerNames)
                                 .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
                                         .executes(ModCommands::pay))))
                 .then(Commands.literal("economy")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.hasPermission(2) && cfg().wealthEconomy())
                         .then(Commands.literal("give")
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0))
@@ -76,11 +84,12 @@ public final class ModCommands {
                                                         EntityArgument.getPlayer(ctx, "player"),
                                                         DoubleArgumentType.getDouble(ctx, "amount")))))))
                 .then(Commands.literal("discord")
-                        .requires(source -> source.hasPermission(2))
+                        .requires(source -> source.hasPermission(2) && cfg().wealthDiscord())
                         .then(Commands.literal("test")
                                 .executes(ModCommands::discordTest))));
 
         dispatcher.register(Commands.literal("forbes")
+                .requires(source -> cfg().forbes())
                 .executes(ctx -> showLeaderboard(ctx.getSource(), DEFAULT_FORBES_SIZE))
                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                         .executes(ctx -> showLeaderboard(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count")))));
@@ -107,6 +116,10 @@ public final class ModCommands {
     }
 
     private static int showWealth(CommandSourceStack source, ServerPlayer target) {
+        if (!cfg().wealth()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         WealthResult result = MinecraftWealthModNeoForge.getInstance().autoUpdateService().recalculate(target);
 
         boolean self = source.getEntity() instanceof ServerPlayer requester && requester.getUUID().equals(target.getUUID());
@@ -130,6 +143,10 @@ public final class ModCommands {
     }
 
     private static int showLeaderboard(CommandSourceStack source, int count) {
+        if (!cfg().forbes()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         List<LeaderboardEntry> top = MinecraftWealthModNeoForge.getInstance().leaderboard().top(count);
         if (top.isEmpty()) {
             source.sendSuccess(() -> Component.translatable("command.minecraftwealth.forbes.empty"), false);
@@ -147,6 +164,10 @@ public final class ModCommands {
 
     private static int reload(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!cfg().wealthReload()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         MinecraftWealthModNeoForge mod = MinecraftWealthModNeoForge.getInstance();
         try {
             int count = mod.configManager().reload();
@@ -162,6 +183,10 @@ public final class ModCommands {
 
     private static int compare(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!cfg().wealthCompare()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!(source.getEntity() instanceof ServerPlayer self)) {
             source.sendFailure(Component.translatable("command.minecraftwealth.compare.players_only"));
             return 0;
@@ -216,6 +241,10 @@ public final class ModCommands {
 
     private static int pay(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!cfg().wealthPay()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!(source.getEntity() instanceof ServerPlayer sender)) {
             source.sendFailure(Component.translatable("command.minecraftwealth.pay.players_only"));
             return 0;
@@ -251,6 +280,10 @@ public final class ModCommands {
     }
 
     private static int economyGive(CommandSourceStack source, ServerPlayer target, double amount) {
+        if (!cfg().wealthEconomy()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!Double.isFinite(amount) || amount < 0.0D) {
             source.sendFailure(Component.translatable("command.minecraftwealth.economy.invalid_amount"));
             return 0;
@@ -263,6 +296,10 @@ public final class ModCommands {
     }
 
     private static int economyTake(CommandSourceStack source, ServerPlayer target, double amount) {
+        if (!cfg().wealthEconomy()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!Double.isFinite(amount) || amount < 0.0D) {
             source.sendFailure(Component.translatable("command.minecraftwealth.economy.invalid_amount"));
             return 0;
@@ -279,6 +316,10 @@ public final class ModCommands {
     }
 
     private static int economySet(CommandSourceStack source, ServerPlayer target, double amount) {
+        if (!cfg().wealthEconomy()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!Double.isFinite(amount) || amount < 0.0D) {
             source.sendFailure(Component.translatable("command.minecraftwealth.economy.invalid_amount"));
             return 0;
@@ -292,6 +333,10 @@ public final class ModCommands {
 
     private static int discordTest(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!cfg().wealthDiscord()) {
+            source.sendFailure(Component.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         var discord = MinecraftWealthModNeoForge.getInstance().discordService();
         if (discord == null || !discord.sendTestMessage()) {
             source.sendFailure(Component.translatable("command.minecraftwealth.discord.not_configured"));

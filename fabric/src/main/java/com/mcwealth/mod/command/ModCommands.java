@@ -58,29 +58,38 @@ public final class ModCommands {
         RATE_LIMITER.forget(playerId);
     }
 
+    private static CommandConfig cfg() {
+        return MinecraftWealthMod.getInstance().commandConfig();
+    }
+
     private static void registerCommands(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(CommandManager.literal("wealth")
+                .requires(source -> cfg().anyWealthSubcommandEnabled())
                 .executes(ctx -> showWealth(ctx.getSource(), ctx.getSource().getPlayerOrThrow()))
                 .then(CommandManager.argument("player", EntityArgumentType.player())
+                        .requires(source -> cfg().wealth())
                         .executes(ctx -> showWealth(ctx.getSource(), EntityArgumentType.getPlayer(ctx, "player"))))
                 .then(CommandManager.literal("reload")
-                        .requires(source -> source.hasPermissionLevel(2))
+                        .requires(source -> source.hasPermissionLevel(2) && cfg().wealthReload())
                         .executes(ModCommands::reload))
                 .then(CommandManager.literal("graph")
+                        .requires(source -> cfg().wealthGraph())
                         .executes(ctx -> sendCharts(ctx.getSource(), ctx.getSource().getPlayerOrThrow()))
                         .then(CommandManager.argument("player", EntityArgumentType.player())
                                 .executes(ctx -> sendCharts(ctx.getSource(), EntityArgumentType.getPlayer(ctx, "player")))))
                 .then(CommandManager.literal("compare")
+                        .requires(source -> cfg().wealthCompare())
                         .then(CommandManager.argument("player", StringArgumentType.word())
                                 .suggests(ModCommands::suggestPlayerNames)
                                 .executes(ModCommands::compare)))
                 .then(CommandManager.literal("pay")
+                        .requires(source -> cfg().wealthPay())
                         .then(CommandManager.argument("player", StringArgumentType.word())
                                 .suggests(ModCommands::suggestOnlinePlayerNames)
                                 .then(CommandManager.argument("amount", DoubleArgumentType.doubleArg(0.01))
                                         .executes(ModCommands::pay))))
                 .then(CommandManager.literal("economy")
-                        .requires(source -> source.hasPermissionLevel(2))
+                        .requires(source -> source.hasPermissionLevel(2) && cfg().wealthEconomy())
                         .then(CommandManager.literal("give")
                                 .then(CommandManager.argument("player", EntityArgumentType.player())
                                         .then(CommandManager.argument("amount", DoubleArgumentType.doubleArg(0))
@@ -100,11 +109,12 @@ public final class ModCommands {
                                                         EntityArgumentType.getPlayer(ctx, "player"),
                                                         DoubleArgumentType.getDouble(ctx, "amount")))))))
                 .then(CommandManager.literal("discord")
-                        .requires(source -> source.hasPermissionLevel(2))
+                        .requires(source -> source.hasPermissionLevel(2) && cfg().wealthDiscord())
                         .then(CommandManager.literal("test")
                                 .executes(ModCommands::discordTest))));
 
         dispatcher.register(CommandManager.literal("forbes")
+                .requires(source -> cfg().forbes())
                 .executes(ctx -> showLeaderboard(ctx.getSource(), DEFAULT_FORBES_SIZE))
                 .then(CommandManager.argument("count", IntegerArgumentType.integer(1, 100))
                         .executes(ctx -> showLeaderboard(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count")))));
@@ -131,6 +141,10 @@ public final class ModCommands {
     }
 
     private static int showWealth(ServerCommandSource source, ServerPlayerEntity target) {
+        if (!cfg().wealth()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
         WealthResult result = mod.autoUpdateService().recalculate(target);
 
@@ -154,6 +168,10 @@ public final class ModCommands {
     }
 
     private static int showLeaderboard(ServerCommandSource source, int count) {
+        if (!cfg().forbes()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         List<LeaderboardEntry> top = MinecraftWealthMod.getInstance().leaderboard().top(count);
         if (top.isEmpty()) {
             source.sendFeedback(() -> Text.translatable("command.minecraftwealth.forbes.empty"), false);
@@ -188,6 +206,10 @@ public final class ModCommands {
 
     private static int reload(CommandContext<ServerCommandSource> ctx) {
         ServerCommandSource source = ctx.getSource();
+        if (!cfg().wealthReload()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         MinecraftWealthMod mod = MinecraftWealthMod.getInstance();
         try {
             int count = mod.configManager().reload();
@@ -202,6 +224,10 @@ public final class ModCommands {
     }
 
     private static int sendCharts(ServerCommandSource source, ServerPlayerEntity target) {
+        if (!cfg().wealthGraph()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!(source.getEntity() instanceof ServerPlayerEntity requester)) {
             source.sendError(Text.translatable("command.minecraftwealth.graph.players_only"));
             return 0;
@@ -242,6 +268,10 @@ public final class ModCommands {
 
     private static int compare(CommandContext<ServerCommandSource> ctx) {
         ServerCommandSource source = ctx.getSource();
+        if (!cfg().wealthCompare()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!(source.getEntity() instanceof ServerPlayerEntity self)) {
             source.sendError(Text.translatable("command.minecraftwealth.compare.players_only"));
             return 0;
@@ -306,6 +336,10 @@ public final class ModCommands {
 
     private static int pay(CommandContext<ServerCommandSource> ctx) {
         ServerCommandSource source = ctx.getSource();
+        if (!cfg().wealthPay()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!(source.getEntity() instanceof ServerPlayerEntity sender)) {
             source.sendError(Text.translatable("command.minecraftwealth.pay.players_only"));
             return 0;
@@ -341,6 +375,10 @@ public final class ModCommands {
     }
 
     private static int economyGive(ServerCommandSource source, ServerPlayerEntity target, double amount) {
+        if (!cfg().wealthEconomy()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!Double.isFinite(amount) || amount < 0.0D) {
             source.sendError(Text.translatable("command.minecraftwealth.economy.invalid_amount"));
             return 0;
@@ -353,6 +391,10 @@ public final class ModCommands {
     }
 
     private static int economyTake(ServerCommandSource source, ServerPlayerEntity target, double amount) {
+        if (!cfg().wealthEconomy()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!Double.isFinite(amount) || amount < 0.0D) {
             source.sendError(Text.translatable("command.minecraftwealth.economy.invalid_amount"));
             return 0;
@@ -369,6 +411,10 @@ public final class ModCommands {
     }
 
     private static int economySet(ServerCommandSource source, ServerPlayerEntity target, double amount) {
+        if (!cfg().wealthEconomy()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         if (!Double.isFinite(amount) || amount < 0.0D) {
             source.sendError(Text.translatable("command.minecraftwealth.economy.invalid_amount"));
             return 0;
@@ -382,6 +428,10 @@ public final class ModCommands {
 
     private static int discordTest(CommandContext<ServerCommandSource> ctx) {
         ServerCommandSource source = ctx.getSource();
+        if (!cfg().wealthDiscord()) {
+            source.sendError(Text.translatable("command.minecraftwealth.disabled"));
+            return 0;
+        }
         var discord = MinecraftWealthMod.getInstance().discordService();
         if (discord == null || !discord.sendTestMessage()) {
             source.sendError(Text.translatable("command.minecraftwealth.discord.not_configured"));

@@ -2,6 +2,8 @@ package com.mcwealth.mod;
 
 import com.mcwealth.mod.advancement.ModAdvancements;
 import com.mcwealth.mod.advancement.WealthMilestoneCriterion;
+import com.mcwealth.mod.command.CommandConfig;
+import com.mcwealth.mod.command.CommandConfigLoader;
 import com.mcwealth.mod.command.ModCommands;
 import com.mcwealth.mod.config.ConfigManager;
 import com.mcwealth.mod.discord.DiscordWebhookConfig;
@@ -46,6 +48,7 @@ public final class MinecraftWealthModNeoForge {
 
     private final PriceRegistry priceRegistry = new PriceRegistry();
     private ConfigManager configManager;
+    private volatile CommandConfig commandConfig = CommandConfig.defaults();
     private WealthCalculator wealthCalculator;
     private WealthCache wealthCache;
     private LeaderboardService leaderboard;
@@ -60,6 +63,7 @@ public final class MinecraftWealthModNeoForge {
 
         configManager = new ConfigManager(priceRegistry);
         configManager.initialize();
+        commandConfig = CommandConfigLoader.load(configManager.configDir());
 
         ModAdvancements.register(modEventBus);
         NeoForge.EVENT_BUS.register(this);
@@ -82,6 +86,7 @@ public final class MinecraftWealthModNeoForge {
                 WealthMilestoneCriterion.WEALTH_MILESTONE.get());
 
         DiscordWebhookConfig discordConfig = DiscordWebhookConfigLoader.load(configManager.configDir());
+        commandConfig = CommandConfigLoader.load(configManager.configDir());
         discordService = new DiscordWebhookService(discordConfig);
         leaderboard.setTopChangeListener((newTop, previousTop) -> {
             if (previousTop != null && discordService != null) {
@@ -166,14 +171,20 @@ public final class MinecraftWealthModNeoForge {
     }
 
     public void onPricesReloaded(MinecraftServer server) {
+        commandConfig = CommandConfigLoader.load(configManager.configDir());
         if (wealthCache != null) {
             wealthCache.clear();
         }
         for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            server.getPlayerList().sendPlayerPermissionLevel(online);
             if (autoUpdateService != null) {
                 autoUpdateService.recalculate(online);
             }
         }
+    }
+
+    public CommandConfig commandConfig() {
+        return commandConfig;
     }
 
     public void refreshPlayerWealth(ServerPlayer player) {

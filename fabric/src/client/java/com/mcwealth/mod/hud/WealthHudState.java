@@ -3,7 +3,7 @@ package com.mcwealth.mod.hud;
 public final class WealthHudState {
 
     private static volatile double lastTotal = 0.0D;
-    private static volatile boolean visible = false;
+    private static volatile boolean visible = true;
     private static volatile boolean hasData = false;
 
     private WealthHudState() {
