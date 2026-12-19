@@ -1,11 +1,9 @@
 package com.mcwealth.mod.economy;
 
-// UNCERTAIN AREA: the exact Mojang-mapped name for the shulker-box "container contents"
-// data component and its accessor method is the part of this file I'm least sure of.
-// Best guess below: DataComponents.CONTAINER / ItemContainerContents#nonEmptyItems().
-// If this doesn't compile, check the component's real name/accessor in your IDE's
-// Minecraft sources (Ctrl+Click on DataComponents.CONTAINER) and fix just this file --
-// nothing else in the module depends on the exact shape of this class.
+// НЕ ПРОВЕРЕНО: точное имя компонента шулкера в Mojang-маппингах под вопросом.
+// Предположение: DataComponents.CONTAINER / ItemContainerContents#nonEmptyItems().
+// Не соберётся -- смотри реальное имя через Ctrl+Click на DataComponents.CONTAINER
+// в декомпилированных исходниках, правка только в этом файле.
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.core.component.DataComponents;

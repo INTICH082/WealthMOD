@@ -1,22 +1,12 @@
 package com.mcwealth.mod.advancement;
 
 // ============================================================================
-// HIGHEST-UNCERTAINTY FILE IN THE NEOFORGE MODULE.
-//
-// The advancement-criterion API (SimpleCriterionTrigger, its registry, and the
-// exact shape of the "instance"/"conditions" record) is one of the more
-// version-and-mapping-sensitive corners of Minecraft's API, and I have not
-// been able to compile this against a real NeoForge environment. If the build
-// fails here, this is the first file to check -- nothing else in the module
-// (economy, storage, commands, config) depends on this compiling correctly;
-// worst case, comment out the two calls to WEALTH_MILESTONE.trigger(...) in
-// MinecraftWealthModNeoForge and ModCommands, and everything else still works,
-// just without the advancement-granting side effect.
-//
-// What I'm least sure of, specifically:
-//   - Whether the registry key is net.minecraft.core.registries.Registries.TRIGGER_TYPES
-//   - The exact name/shape of SimpleCriterionTrigger.SimpleInstance
-//   - Whether ContextAwarePredicate is still called that in 1.21.1
+// САМЫЙ РИСКОВАННЫЙ ФАЙЛ В NEOFORGE-МОДУЛЕ.
+// Не проверено: реестр триггеров (Registries.TRIGGER_TYPES?), форма
+// SimpleCriterionTrigger.SimpleInstance, имя ContextAwarePredicate в 1.21.1.
+// Если не соберётся -- ничего страшного: закомментируй два вызова
+// WEALTH_MILESTONE.trigger(...) (в MinecraftWealthModNeoForge и ModCommands),
+// остальной мод продолжит работать, просто без выдачи достижений.
 // ============================================================================
 
 import com.mcwealth.mod.MinecraftWealthModNeoForge;

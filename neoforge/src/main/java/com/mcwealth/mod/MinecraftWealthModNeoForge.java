@@ -33,14 +33,9 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 
-// UNCERTAIN AREA (moderate risk): the exact NeoForge event class names/packages below
-// (ServerTickEvent.Post, LivingDeathEvent, PlayerEvent.PlayerLoggedInEvent/-OutEvent,
-// RegisterCommandsEvent) are my best understanding of the current NeoForge API for
-// 1.21.1, but I couldn't compile against a real NeoForge environment to confirm the
-// exact package paths or whether tick events use a Pre/Post split or the older
-// TickEvent.ServerTickEvent.Phase style. If these don't resolve, search NeoForge's
-// own examples mod / javadocs for the current names -- the event *handler bodies*
-// (what each method does) should stay correct either way.
+// Средний риск: точные имена/пакеты ивентов (ServerTickEvent.Post, LivingDeathEvent,
+// PlayerEvent.PlayerLoggedInEvent/-OutEvent, RegisterCommandsEvent) не проверены компиляцией.
+// Логика внутри обработчиков должна остаться верной, даже если имена классов поменяются.
 @Mod(MinecraftWealthModNeoForge.MOD_ID)
 public final class MinecraftWealthModNeoForge {
 

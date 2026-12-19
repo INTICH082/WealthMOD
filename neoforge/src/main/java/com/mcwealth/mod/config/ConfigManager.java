@@ -32,9 +32,7 @@ public final class ConfigManager {
 
     public ConfigManager(PriceRegistry registry) {
         this.registry = registry;
-        // UNCERTAIN AREA (low risk): FMLPaths.CONFIGDIR.get() is the standard NeoForge way
-        // to get the global "config/" directory; if the package moved, search for FMLPaths
-        // in your IDE -- this is a widely used, stable API so it's unlikely to have changed.
+        // Низкий риск: FMLPaths.CONFIGDIR -- стандартный способ получить папку config/ в NeoForge.
         this.configDir = FMLPaths.CONFIGDIR.get().resolve("minecraftwealth");
         this.pricesFile = configDir.resolve("prices.json");
     }

@@ -44,11 +44,8 @@ repositories {
 dependencies {
 	implementation project(':common')
 
-	// Embeds common's plain-Java classes into the final NeoForge jar so it isn't a
-	// separate runtime dependency. jarJar's exact syntax for *project* dependencies
-	// (as opposed to external Maven coordinates) is the part of this file I'm least
-	// sure of -- see the NeoForge jar-in-jar docs if this line doesn't work as-is:
-	// https://docs.neoforged.net/docs/gettingstarted/dependencies/#jar-in-jar
+	// Встраивает классы common в итоговый jar. Синтаксис jarJar для project-зависимостей
+	// не проверен -- см. https://docs.neoforged.net/docs/gettingstarted/dependencies/#jar-in-jar
 	jarJar(project(':common'))
 }
 

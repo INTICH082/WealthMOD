@@ -48,8 +48,8 @@ public final class DiscordWebhookConfigLoader {
 
     private static void seedDefaultFile(Path file) throws IOException {
         JsonObject root = new JsonObject();
-        root.addProperty("_comment", "Create a webhook in your Discord channel settings (Integrations -> Webhooks), "
-                + "paste its URL below, and set enabled to true. Restart the server or re-run /wealth discord test to verify.");
+        root.addProperty("_comment", "Создайте вебхук в настройках канала Discord (Интеграции -> Вебхуки), "
+                + "вставьте его URL ниже и включите enabled: true. Перезапустите сервер или выполните /wealth discord test для проверки.");
         root.addProperty("enabled", false);
         root.addProperty("webhookUrl", "");
         root.addProperty("notifyOnNewRichest", true);

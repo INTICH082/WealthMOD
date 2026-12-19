@@ -1,5 +1,5 @@
-// Root build script: intentionally minimal. Each subproject (common/fabric/neoforge)
-// applies its own plugins and dependencies -- see gradle.properties for shared version numbers.
+// Корневой скрипт минимален: каждый подмодуль (common/fabric/neoforge) сам
+// подключает свои плагины и зависимости -- общие версии смотри в gradle.properties.
 subprojects {
 	repositories {
 		mavenCentral()

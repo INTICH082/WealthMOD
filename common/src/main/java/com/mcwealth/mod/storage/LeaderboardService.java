@@ -51,7 +51,7 @@ public final class LeaderboardService {
         this.file = configDir.resolve("leaderboard.json");
     }
 
-    /** Called once, before any recalculation happens, so a pre-existing #1 doesn't fire a spurious "new richest" event on restart. */
+    /** Регистрируется до первой загрузки, чтобы уже существующий лидер не считался "новым" при рестарте. */
     public void setTopChangeListener(BiConsumer<LeaderboardEntry, LeaderboardEntry> listener) {
         this.topChangeListener = listener;
     }
