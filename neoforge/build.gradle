@@ -55,6 +55,16 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 jar {
+	manifest {
+		attributes(
+			'Specification-Title': 'minecraftwealth',
+			'Specification-Vendor': 'INTICH082',
+			'Specification-Version': '1',
+			'Implementation-Title': project.name,
+			'Implementation-Version': project.version,
+			'Implementation-Vendor': 'INTICH082'
+		)
+	}
 	from("${rootProject.projectDir}/LICENSE") {
 		rename { "${it}_${project.base.archivesName.get()}" }
 	}

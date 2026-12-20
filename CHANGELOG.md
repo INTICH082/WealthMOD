@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0
+## 1.0.12
 
 Initial public release of **Minecraft Wealth** for Minecraft 1.21.1 (**Fabric** and **NeoForge** at full feature parity).
 

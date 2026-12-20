@@ -234,7 +234,7 @@ WealthAPI.transferBankBalance(fromUuid, toUuid, 100.0);
 
 ```java
 // build.gradle другого мода (Fabric)
-modImplementation "com.mcwealth:minecraft-wealth-fabric:1.0.0"
+modImplementation "com.mcwealth:minecraft-wealth-fabric:1.0.12"
 ```
 
 ```java
@@ -279,8 +279,8 @@ WealthChangeCallback.EVENT.register((player, res) -> {
 # windows: то же самое через gradlew.bat
 ```
 
-Готовый Fabric-jar появится в `fabric/build/libs/minecraft-wealth-fabric-1.0.0.jar`,
-NeoForge-jar (если собрался) — в `neoforge/build/libs/minecraft-wealth-neoforge-1.0.0.jar`.
+Готовый Fabric-jar появится в `fabric/build/libs/minecraft-wealth-fabric-1.0.12.jar`,
+NeoForge-jar — в `neoforge/build/libs/minecraft-wealth-neoforge-1.0.12.jar`.
 Актуальные версии Fabric Loader/API/Yarn — https://fabricmc.net/develop; актуальные версии
 NeoForge/ModDevGradle — https://projects.neoforged.net/neoforged/neoforge и
 https://github.com/neoforged/ModDevGradle. При обновлении правьте значения в `gradle.properties`.
